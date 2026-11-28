@@ -53,7 +53,7 @@ describe("NewVersionDialog — preflight ALTO 2 y MEDIO 4", () => {
     vi.restoreAllMocks();
   });
 
-  it("detecta reglas no copiables y baremos por dimensión ANTES de crear el borrador y pide confirmación", async () => {
+  it("detecta reglas no copiables y baremos por escala sin correspondencia ANTES de crear el borrador y pide confirmación", async () => {
     let createVersionCalls = 0;
 
     server.use(
@@ -144,7 +144,7 @@ describe("NewVersionDialog — preflight ALTO 2 y MEDIO 4", () => {
               subtestId: 20,
               itemId: null,
               estrategiaCalificacionId: 2,
-              tipoRegla: "OPCION_DIMENSION",
+              tipoRegla: "RUBRICA",
               prioridad: 2,
               activa: true,
               estado: "PUBLICADO",
@@ -158,6 +158,7 @@ describe("NewVersionDialog — preflight ALTO 2 y MEDIO 4", () => {
           ]),
         ),
       ),
+      http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok([]))),
       http.get(`${API}/test-versions/10/baremos`, () =>
         HttpResponse.json(
           ok([
@@ -246,7 +247,7 @@ describe("NewVersionDialog — preflight ALTO 2 y MEDIO 4", () => {
 
     // Esperar a que termine el preflight ANTES de crear borrador
     expect(await screen.findByText(/Elementos que se omitirán al clonar/i)).toBeVisible();
-    expect(screen.getAllByText(/OPCION_DIMENSION/)[0]).toBeVisible();
+    expect(screen.getAllByText(/RUBRICA/)[0]).toBeVisible();
     expect(screen.getByText(/BAR-FI/)).toBeVisible();
     expect(createVersionCalls).toBe(0);
 
@@ -353,6 +354,7 @@ describe("NewVersionDialog — preflight ALTO 2 y MEDIO 4", () => {
         ),
       ),
       http.get(`${API}/subtests/20/scoring-rules`, () => HttpResponse.json(ok([]))),
+      http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok([]))),
       http.get(`${API}/test-versions/10/baremos`, () => {
         baremoInspectionPhase += 1;
         if (baremoInspectionPhase === 1) {
@@ -607,6 +609,7 @@ describe("NewVersionDialog — preflight ALTO 2 y MEDIO 4", () => {
         ),
       ),
       http.get(`${API}/subtests/20/scoring-rules`, () => HttpResponse.json(ok([]))),
+      http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok([]))),
       http.get(`${API}/test-versions/10/baremos`, () => {
         baremoInspectionPhase += 1;
         const barFi = {

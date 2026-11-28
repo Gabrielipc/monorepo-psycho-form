@@ -268,11 +268,18 @@ export function VersionMetaPanel({
                       Estrategia #{version.strategyId}
                     </option>
                   )}
-                  {strategies.map((strategy) => (
-                    <option key={strategy.id} value={String(strategy.id)}>
-                      {strategy.name} ({strategy.code})
-                    </option>
-                  ))}
+                  {strategies.map((strategy) => {
+                    const notImplemented = !strategy.implemented;
+                    return (
+                      <option
+                        key={strategy.id}
+                        value={String(strategy.id)}
+                        disabled={notImplemented && strategy.id !== version.strategyId}
+                      >
+                        {strategy.name} ({strategy.code}){notImplemented ? " — sin implementación" : ""}
+                      </option>
+                    );
+                  })}
                 </select>
               )}
 

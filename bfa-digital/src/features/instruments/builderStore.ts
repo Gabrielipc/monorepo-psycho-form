@@ -274,6 +274,9 @@ function reconcileSelectedNode(doc: VersionDocument | null, ref: DocumentNodeRef
       return itemExists ? ref : { kind: "subtest", subtestDraftId: subtest.draftId };
     }
 
+    case "dimensions":
+      return ref;
+
     case "baremos": {
       if (!ref.baremoDraftId) return ref;
       const baremoExists = doc.baremos.some(
@@ -354,6 +357,9 @@ function remapSelectedNodeAfterSave(
 
       return { kind: "subtest", subtestDraftId: freshSubtest.draftId };
     }
+
+    case "dimensions":
+      return ref;
 
     case "baremos": {
       if (!ref.baremoDraftId) return ref;

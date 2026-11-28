@@ -1,14 +1,73 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Copy, Plus } from "lucide-react";
+import { ArrowLeft, Copy, Plus, Undo2 } from "lucide-react";
 
 import type { TestVersion } from "../../../api/schemas/instruments";
 import { Button } from "../../../app/components/ui/button";
+import { ConfirmDialog } from "../../../app/components/ui/confirm-dialog";
 import { BuilderLayout } from "../builder/BuilderLayout";
+import { useReturnVersionToDraft } from "../mutations";
 import { useInstrumentPermissions } from "../permissions";
 import { testsListQuery, versionsListQuery } from "../queries";
 import { NewVersionDialog } from "./NewVersionDialog";
+
+/** Acción "Volver a borrador" de una versión aprobada (un hook por versión, de ahí el componente). */
+function ReturnToDraftAction({ versionId, testId }: { versionId: number; testId: number }) {
+  const returnToDraft = useReturnVersionToDraft(versionId, testId);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string>();
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-8 gap-1.5 text-xs"
+        onClick={() => {
+          setError(undefined);
+          setOpen(true);
+        }}
+      >
+        <Undo2 className="size-3.5" aria-hidden="true" />
+        <span>Volver a borrador</span>
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setError(undefined);
+        }}
+        title="Volver a borrador"
+        description={
+          <>
+            <span>
+              La versión aprobada volverá a estado Borrador y podrá editarse de nuevo. Deberás
+              aprobarla otra vez antes de publicarla.
+            </span>
+            {error && (
+              <span role="alert" className="mt-2 block text-destructive">
+                {error}
+              </span>
+            )}
+          </>
+        }
+        confirmLabel="Volver a borrador"
+        onConfirm={async () => {
+          setError(undefined);
+          try {
+            await returnToDraft.mutateAsync();
+          } catch (cause) {
+            setError(
+              cause instanceof Error ? cause.message : "No se pudo volver la versión a borrador.",
+            );
+            throw cause;
+          }
+        }}
+      />
+    </>
+  );
+}
 
 export function VersionList({
   testId,
@@ -22,7 +81,7 @@ export function VersionList({
   const tests = useQuery(testsListQuery());
   const versions = useQuery(versionsListQuery(testId));
   const navigate = useNavigate();
-  const { canEdit } = useInstrumentPermissions();
+  const { canEdit, canPublish } = useInstrumentPermissions();
   const [create, setCreate] = useState<{ source?: TestVersion }>();
   const [warnings, setWarnings] = useState<string[]>([]);
   const [initialVersionId, setInitialVersionId] = useState<number>();
@@ -88,6 +147,9 @@ export function VersionList({
                   </option>
                 ))}
               </select>
+            )}
+            {canPublish && active?.status === "APROBADO" && (
+              <ReturnToDraftAction key={active.id} versionId={active.id} testId={testId} />
             )}
             {canEdit && (
               <>

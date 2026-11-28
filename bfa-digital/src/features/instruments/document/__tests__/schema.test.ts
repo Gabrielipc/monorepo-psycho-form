@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { UNSUPPORTED_SCORING_KEY_MESSAGE, validateVersionDocument } from "../schema";
-import { nodeKeyOf, type DocumentAnswerKey } from "../types";
+import { validateVersionDocument } from "../schema";
+import { nodeKeyOf, type DocumentAnswerKey, type VersionDocument } from "../types";
 import { createCleanDocument } from "./fixtures";
 
 describe("validateVersionDocument", () => {
@@ -328,7 +328,8 @@ describe("validateVersionDocument", () => {
     expect(warnCodes.has("MISSING_IMAGE_ALT_TEXT")).toBe(true);
     expect(warnCodes.has("MISSING_ITEM_IMAGES")).toBe(true);
     expect(warnCodes.has("VF_OPTION_COUNT")).toBe(true);
-    expect(warnCodes.has("OPEN_TEXT_WITHOUT_REVIEW_OR_EXPECTED")).toBe(true);
+    // Sin clave activa no se emite problema de texto abierto (lo cubre MISSING_ANSWER_KEY con CLAVE_SIMPLE).
+    expect(warnCodes.has("OPEN_TEXT_WITHOUT_REVIEW_OR_EXPECTED")).toBe(false);
   });
 
   it("nodeKeyOf genera claves deterministas para todos los nodos", () => {
@@ -383,7 +384,7 @@ describe("validateVersionDocument", () => {
     expect(incompleteReport.saveErrors).toEqual([]);
   });
 
-  describe("claves que la calificación oficial no admite (UNSUPPORTED_SCORING_KEY)", () => {
+  describe("claves alineadas con la calificación del backend (F1)", () => {
     const keyBase: DocumentAnswerKey = {
       id: null,
       draftId: "key-x",
@@ -410,64 +411,266 @@ describe("validateVersionDocument", () => {
       return doc;
     }
 
-    it("bloquea aprobar y publicar pero no guardar para OPCION_MULTIPLE con expectedText 'A,B'", () => {
-      const doc = withKey("OPCION_MULTIPLE", { expectedText: "A,B" });
+    const codesOf = (doc: ReturnType<typeof createCleanDocument>) =>
+      validateVersionDocument(doc).errors.map((e) => e.code);
+
+    it("ya no existe el código UNSUPPORTED_SCORING_KEY", () => {
+      const reports = [
+        validateVersionDocument(withKey("OPCION_MULTIPLE", { expectedText: "A,B" })),
+        validateVersionDocument(withKey("NUMERICA", { expectedNumber: 42 })),
+        validateVersionDocument(withKey("TEXTO_ABIERTO", { expectedText: "hola" })),
+        validateVersionDocument(
+          withKey("OPCION_MULTIPLE", { correctOptionDraftId: "opt-40", expectedText: "A,B" }),
+        ),
+      ];
+      for (const report of reports) {
+        expect(report.errors.map((e) => e.code)).not.toContain("UNSUPPORTED_SCORING_KEY");
+      }
+    });
+
+    it("NUMERICA con valor esperado es válida y permite aprobar y publicar", () => {
+      const doc = withKey("NUMERICA", { expectedNumber: 42 });
       const report = validateVersionDocument(doc);
-      const problem = report.errors.find((e) => e.code === "UNSUPPORTED_SCORING_KEY");
-      expect(problem?.message).toBe(UNSUPPORTED_SCORING_KEY_MESSAGE);
+      expect(report.errors).toEqual([]);
+      expect(report.canApprove).toBe(true);
+      doc.version.status = "APROBADO";
+      expect(validateVersionDocument(doc).canPublish).toBe(true);
+    });
+
+    it("NUMERICA sin valor esperado ni revisión manual falla (no bloquea guardar si la clave es persistible)", () => {
+      const report = validateVersionDocument(withKey("NUMERICA", { correctOptionDraftId: "opt-40" }));
+      const problem = report.errors.find((e) => e.code === "MISSING_EXPECTED_NUMBER");
+      expect(problem).toBeDefined();
+      expect(problem?.blocksSave).toBeFalsy();
+      expect(report.canSave).toBe(true);
+      expect(report.checklist.find((c) => c.id === "options-keys")?.passed).toBe(false);
+    });
+
+    it("TEXTO_ABIERTO con texto esperado es válida; sin texto ni revisión manual es error MISSING_EXPECTED_TEXT", () => {
+      const ok = validateVersionDocument(withKey("TEXTO_ABIERTO", { expectedText: "hola" }));
+      expect(ok.errors).toEqual([]);
+      expect(ok.canApprove).toBe(true);
+
+      const missing = validateVersionDocument(
+        withKey("TEXTO_ABIERTO", { correctOptionDraftId: "opt-40" }),
+      );
+      const problem = missing.errors.find((e) => e.code === "MISSING_EXPECTED_TEXT");
+      expect(problem?.severity).toBe("error");
+      expect(problem?.blocksSave).toBeFalsy();
+      expect(missing.canSave).toBe(true);
+      expect(missing.canApprove).toBe(false);
+      expect(missing.checklist.find((c) => c.id === "options-keys")?.passed).toBe(false);
+      expect(missing.warnings.map((w) => w.code)).not.toContain("OPEN_TEXT_WITHOUT_REVIEW_OR_EXPECTED");
+
+      const manual = validateVersionDocument(
+        withKey("TEXTO_ABIERTO", { requiresManualReview: true }),
+      );
+      expect(manual.errors).toEqual([]);
+    });
+
+    it("TEXTO_ABIERTO sin clave no emite MISSING_EXPECTED_TEXT", () => {
+      const doc = withKey("TEXTO_ABIERTO", {});
+      doc.subtests[0]!.items[0]!.answerKey = null;
+      expect(codesOf(doc)).not.toContain("MISSING_EXPECTED_TEXT");
+    });
+
+    it("OPCION_MULTIPLE con códigos válidos ('A,B', con espacios y minúsculas) es válida", () => {
+      for (const expectedText of ["A,B", " a , b ", "A,,B", "a"]) {
+        const report = validateVersionDocument(withKey("OPCION_MULTIPLE", { expectedText }));
+        expect(report.errors).toEqual([]);
+        expect(report.canApprove).toBe(true);
+      }
+    });
+
+    it("OPCION_MULTIPLE con código desconocido o de opción inactiva falla sin bloquear guardar", () => {
+      const unknown = validateVersionDocument(withKey("OPCION_MULTIPLE", { expectedText: "A,Z" }));
+      const problem = unknown.errors.find((e) => e.code === "ANSWER_KEY_UNKNOWN_OPTION_CODE");
+      expect(problem?.message).toContain("Z");
+      expect(problem?.blocksSave).toBeFalsy();
+      expect(unknown.canSave).toBe(true);
+      expect(unknown.canApprove).toBe(false);
+      expect(unknown.checklist.find((c) => c.id === "options-keys")?.passed).toBe(false);
+
+      const inactive = withKey("OPCION_MULTIPLE", { expectedText: "A,B" });
+      inactive.subtests[0]!.items[0]!.options[1]!.status = "DELETED";
+      expect(codesOf(inactive)).toContain("ANSWER_KEY_UNKNOWN_OPTION_CODE");
+    });
+
+    it("OPCION_MULTIPLE con solo separadores es una clave inválida que no bloquea guardar", () => {
+      const report = validateVersionDocument(withKey("OPCION_MULTIPLE", { expectedText: ",," }));
+      const problem = report.errors.find((e) => e.code === "INVALID_ANSWER_KEY");
+      expect(problem).toBeDefined();
+      expect(problem?.blocksSave).toBeFalsy();
+      expect(report.canSave).toBe(true);
+      expect(report.canApprove).toBe(false);
+
+      // Con una opción correcta singular activa, el backend ignora la cadena sin códigos.
+      const withOption = validateVersionDocument(
+        withKey("OPCION_MULTIPLE", { expectedText: ",,", correctOptionDraftId: "opt-40" }),
+      );
+      expect(withOption.errors).toEqual([]);
+    });
+
+    it("OPCION_MULTIPLE con opción correcta activa o con revisión manual es válida", () => {
+      expect(
+        validateVersionDocument(withKey("OPCION_MULTIPLE", { correctOptionDraftId: "opt-40" })).errors,
+      ).toEqual([]);
+      expect(
+        validateVersionDocument(
+          withKey("OPCION_MULTIPLE", { expectedText: "Z", requiresManualReview: true }),
+        ).errors,
+      ).toEqual([]);
+    });
+
+    it("OPCION_MULTIPLE sin opción ni códigos requiere clave (MISSING_CORRECT_OPTION, no bloquea con valor numérico)", () => {
+      const report = validateVersionDocument(withKey("OPCION_MULTIPLE", { expectedNumber: 3 }));
+      const problem = report.errors.find((e) => e.code === "MISSING_CORRECT_OPTION");
+      expect(problem).toBeDefined();
+      expect(problem?.blocksSave).toBeFalsy();
+      expect(report.canSave).toBe(true);
+
+      const empty = validateVersionDocument(withKey("OPCION_MULTIPLE", {}));
+      expect(empty.errors.map((e) => e.code)).toContain("INVALID_ANSWER_KEY");
+      expect(empty.canSave).toBe(false);
+    });
+
+    it("OPCION_UNICA y VERDADERO_FALSO exigen opción correcta activa", () => {
+      const doc = createCleanDocument();
+      doc.subtests[0]!.items[0]!.answerKey!.correctOptionDraftId = null;
+      doc.subtests[0]!.items[0]!.answerKey!.correctOptionId = null;
+      doc.subtests[0]!.items[0]!.answerKey!.expectedText = "A";
+      expect(codesOf(doc)).toContain("MISSING_CORRECT_OPTION");
+      expect(validateVersionDocument(createCleanDocument()).errors).toEqual([]);
+    });
+  });
+
+  describe("MISSING_ANSWER_KEY con estrategia CLAVE_SIMPLE (F2)", () => {
+    const claveSimple = { code: "CLAVE_SIMPLE", strategyType: "CLAVE_SIMPLE", implemented: true };
+
+    it("sin estrategia o con otra estrategia no emite el problema", () => {
+      const doc = createCleanDocument();
+      doc.subtests[0]!.items[0]!.answerKey = null;
+      expect(validateVersionDocument(doc).errors.map((e) => e.code)).not.toContain("MISSING_ANSWER_KEY");
+      expect(
+        validateVersionDocument(doc, { strategy: null }).errors.map((e) => e.code),
+      ).not.toContain("MISSING_ANSWER_KEY");
+      expect(
+        validateVersionDocument(doc, {
+          strategy: { code: "LIKERT", strategyType: "LIKERT_ESCALA", implemented: true },
+        }).errors.map((e) => e.code),
+      ).not.toContain("MISSING_ANSWER_KEY");
+    });
+
+    it("con CLAVE_SIMPLE marca ítems activos sin clave activa, sin bloquear guardar", () => {
+      const doc = createCleanDocument();
+      doc.subtests[0]!.items[0]!.answerKey = null;
+      const report = validateVersionDocument(doc, { strategy: claveSimple });
+      const problem = report.errors.find((e) => e.code === "MISSING_ANSWER_KEY");
+      expect(problem?.nodeKey).toBe("item:item-30");
+      expect(problem?.field).toBe("answerKey");
+      expect(problem?.message).toContain("IT-1");
       expect(problem?.blocksSave).toBeFalsy();
       expect(report.canSave).toBe(true);
       expect(report.canApprove).toBe(false);
       expect(report.checklist.find((c) => c.id === "options-keys")?.passed).toBe(false);
-
-      doc.version.status = "APROBADO";
-      expect(validateVersionDocument(doc).canPublish).toBe(false);
     });
 
-    it("bloquea única con A correcta que pasa a múltiple con códigos 'A,B' (correctOption heredado)", () => {
-      const doc = withKey("OPCION_MULTIPLE", { correctOptionDraftId: "opt-40", expectedText: "A,B" });
-      const report = validateVersionDocument(doc);
-      expect(report.errors.map((e) => e.code)).toContain("UNSUPPORTED_SCORING_KEY");
+    it("una clave eliminada cuenta como ausente; ítems o subtests inactivos se ignoran", () => {
+      const deleted = createCleanDocument();
+      deleted.subtests[0]!.items[0]!.answerKey!.status = "DELETED";
+      expect(
+        validateVersionDocument(deleted, { strategy: claveSimple }).errors.map((e) => e.code),
+      ).toContain("MISSING_ANSWER_KEY");
+
+      const inactiveItem = createCleanDocument();
+      const item = inactiveItem.subtests[0]!.items[0]!;
+      item.answerKey = null;
+      item.status = "DELETED";
+      expect(
+        validateVersionDocument(inactiveItem, { strategy: claveSimple }).errors.map((e) => e.code),
+      ).not.toContain("MISSING_ANSWER_KEY");
+
+      const inactiveSubtest = createCleanDocument();
+      inactiveSubtest.subtests[0]!.items[0]!.answerKey = null;
+      inactiveSubtest.subtests[0]!.status = "DELETED";
+      expect(
+        validateVersionDocument(inactiveSubtest, { strategy: claveSimple }).errors.map((e) => e.code),
+      ).not.toContain("MISSING_ANSWER_KEY");
+    });
+
+    it("no repite el problema específico del tipo cuando ya falta la clave", () => {
+      const doc = createCleanDocument();
+      doc.subtests[0]!.items[0]!.answerKey = null;
+      const codes = validateVersionDocument(doc, { strategy: claveSimple }).errors.map((e) => e.code);
+      expect(codes).toContain("MISSING_ANSWER_KEY");
+      expect(codes).not.toContain("MISSING_CORRECT_OPTION");
+      expect(codes).not.toContain("MISSING_EXPECTED_NUMBER");
+    });
+
+    it("un documento con todas las claves pasa con CLAVE_SIMPLE", () => {
+      const report = validateVersionDocument(createCleanDocument(), { strategy: claveSimple });
+      expect(report.errors).toEqual([]);
+      expect(report.canApprove).toBe(true);
+    });
+  });
+
+  describe("estrategia sin implementación (F7)", () => {
+    it("emite VERSION_STRATEGY_NOT_IMPLEMENTED en el nodo versión sin bloquear guardar", () => {
+      const doc = createCleanDocument();
+      const report = validateVersionDocument(doc, {
+        strategy: { code: "LIKERT_ESCALA", strategyType: "LIKERT_ESCALA", implemented: false },
+      });
+      const problem = report.errors.find((e) => e.code === "VERSION_STRATEGY_NOT_IMPLEMENTED");
+      expect(problem?.nodeKey).toBe("version");
+      expect(problem?.field).toBe("strategyId");
+      expect(problem?.message).toContain("LIKERT_ESCALA");
+      expect(problem?.blocksSave).toBeFalsy();
       expect(report.canSave).toBe(true);
       expect(report.canApprove).toBe(false);
-      doc.version.status = "APROBADO";
-      expect(validateVersionDocument(doc).canPublish).toBe(false);
+      expect(report.checklist.find((c) => c.id === "identity-strategy")?.passed).toBe(false);
     });
 
-    it("bloquea NUMERICA/TEXTO_ABIERTO con valor o texto esperado aunque haya correctOption heredado", () => {
-      const num = validateVersionDocument(
-        withKey("NUMERICA", { correctOptionDraftId: "opt-40", expectedNumber: 42 }),
-      );
-      expect(num.errors.map((e) => e.code)).toContain("UNSUPPORTED_SCORING_KEY");
-      const txt = validateVersionDocument(
-        withKey("TEXTO_ABIERTO", { correctOptionDraftId: "opt-40", expectedText: "hola" }),
-      );
-      expect(txt.errors.map((e) => e.code)).toContain("UNSUPPORTED_SCORING_KEY");
-      expect(txt.canSave).toBe(true);
+    it("no emite el problema con estrategia implementada o sin estrategia", () => {
+      const doc = createCleanDocument();
+      const implemented = validateVersionDocument(doc, {
+        strategy: { code: "CLAVE_SIMPLE", strategyType: "CLAVE_SIMPLE", implemented: true },
+      });
+      expect(implemented.errors.map((e) => e.code)).not.toContain("VERSION_STRATEGY_NOT_IMPLEMENTED");
+      expect(
+        validateVersionDocument(doc).errors.map((e) => e.code),
+      ).not.toContain("VERSION_STRATEGY_NOT_IMPLEMENTED");
+    });
+  });
+
+  describe("criterios normativos de baremos (F5)", () => {
+    const codesOf = (mutate: (b: VersionDocument["baremos"][number]) => void) => {
+      const doc = createCleanDocument();
+      const baremo = doc.baremos[0]!;
+      baremo.status = "UPDATED";
+      mutate(baremo);
+      return validateVersionDocument(doc);
+    };
+
+    it("acepta criterios válidos", () => {
+      const report = codesOf((b) => {
+        b.minAge = 18; b.maxAge = 25; b.validFrom = "2026-01-01"; b.validTo = "2026-12-31";
+      });
+      expect(report.errors).toEqual([]);
     });
 
-    it("bloquea NUMERICA con valor esperado 42", () => {
-      const report = validateVersionDocument(withKey("NUMERICA", { expectedNumber: 42 }));
-      expect(report.errors.map((e) => e.code)).toContain("UNSUPPORTED_SCORING_KEY");
-      expect(report.canApprove).toBe(false);
-      expect(report.canSave).toBe(true);
+    it("rechaza edades fuera de rango o invertidas y bloquea guardar", () => {
+      const out = codesOf((b) => { b.maxAge = 130; });
+      expect(out.saveErrors.map((e) => e.code)).toContain("BAREMO_AGE_OUT_OF_RANGE");
+      const inverted = codesOf((b) => { b.minAge = 30; b.maxAge = 20; });
+      expect(inverted.saveErrors.map((e) => e.code)).toContain("BAREMO_AGE_RANGE_INVERTED");
+      expect(inverted.checklist.find((c) => c.id === "baremos")?.passed).toBe(false);
     });
 
-    it("no bloquea con revisión manual ni con una única opción correcta", () => {
-      const manual = validateVersionDocument(
-        withKey("OPCION_MULTIPLE", { expectedText: "A,B", requiresManualReview: true }),
-      );
-      expect(manual.errors.map((e) => e.code)).not.toContain("UNSUPPORTED_SCORING_KEY");
-      expect(manual.canApprove).toBe(true);
-
-      const clean = validateVersionDocument(createCleanDocument());
-      expect(clean.errors.map((e) => e.code)).not.toContain("UNSUPPORTED_SCORING_KEY");
-      expect(clean.canApprove).toBe(true);
-
-      const multipleWithOne = validateVersionDocument(
-        withKey("OPCION_MULTIPLE", { correctOptionDraftId: "opt-40" }),
-      );
-      expect(multipleWithOne.errors.map((e) => e.code)).not.toContain("UNSUPPORTED_SCORING_KEY");
+    it("rechaza vigencia invertida o fechas mal formadas", () => {
+      const inverted = codesOf((b) => { b.validFrom = "2026-06-01"; b.validTo = "2026-01-01"; });
+      expect(inverted.saveErrors.map((e) => e.code)).toContain("BAREMO_VALIDITY_INVERTED");
+      const bad = codesOf((b) => { b.validFrom = "01/06/2026"; });
+      expect(bad.saveErrors.map((e) => e.code)).toContain("BAREMO_INVALID_DATE");
     });
   });
 });

@@ -1432,6 +1432,13 @@ function reconcileBaremos(params: {
         name: t.name,
         description: t.description,
         normativeGroup: t.normativeGroup,
+        dimensionId: t.dimensionId,
+        minAge: t.minAge,
+        maxAge: t.maxAge,
+        sexId: t.sexId,
+        careerId: t.careerId,
+        validFrom: t.validFrom,
+        validTo: t.validTo,
       }),
     });
     if (headRes.outcome === "conflict") {

@@ -138,6 +138,12 @@ export function canonicalBaremo(b: DocumentBaremo): string {
     name: b.name.trim(),
     description: trimOrEmpty(b.description),
     normativeGroup: trimOrEmpty(b.normativeGroup),
+    minAge: b.minAge,
+    maxAge: b.maxAge,
+    sexId: b.sexId,
+    careerId: b.careerId,
+    validFrom: b.validFrom,
+    validTo: b.validTo,
   });
 }
 

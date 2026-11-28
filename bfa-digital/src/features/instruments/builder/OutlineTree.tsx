@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   FileText,
+  Gauge,
   GripVertical,
   Layers,
   Lock,
@@ -138,6 +139,7 @@ function isSameNodeRef(a: DocumentNodeRef, b: DocumentNodeRef): boolean {
   switch (a.kind) {
     case "version":
     case "publish":
+    case "dimensions":
       return true;
     case "baremos":
       return b.kind === "baremos";
@@ -321,6 +323,8 @@ export function OutlineTree({
   const versionSelected = isSameNodeRef(selectedNode, versionRef);
   const versionProblems = validation.byNodeKey[nodeKeyOf(versionRef)] ?? [];
 
+  const dimensionsRef: DocumentNodeRef = { kind: "dimensions" };
+  const dimensionsSelected = isSameNodeRef(selectedNode, dimensionsRef);
   const baremosRef: DocumentNodeRef = { kind: "baremos" };
   const baremosSelected = isSameNodeRef(selectedNode, baremosRef);
 
@@ -739,6 +743,26 @@ export function OutlineTree({
       </section>
 
       <div className="border-t border-border" />
+
+      {/* Escalas (dimensiones de resultado) */}
+      <div
+        className={cn(
+          "flex items-center gap-1.5 rounded-md border px-2 py-1.5 transition-colors",
+          dimensionsSelected
+            ? "border-primary bg-accent text-accent-foreground"
+            : "border-transparent hover:bg-muted/60",
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => onSelectNode(dimensionsRef)}
+          aria-current={dimensionsSelected ? "location" : undefined}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Gauge className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate">Escalas</span>
+        </button>
+      </div>
 
       {/* Baremos */}
       <div

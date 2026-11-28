@@ -43,6 +43,7 @@ import { OutlineTree } from "./OutlineTree";
 import { ProblemsPanel } from "./ProblemsPanel";
 import { PublishDialog, type VersionTransition } from "./PublishDialog";
 import { ReuseSubtestDialog } from "./ReuseSubtestDialog";
+import { DimensionsPanel, OptionScoreMatrix, RuleParametersEditor } from "../scoring-config";
 import { SubtestPanel } from "./SubtestPanel";
 import { VersionMetaPanel } from "./VersionMetaPanel";
 
@@ -145,9 +146,17 @@ export function BuilderLayout({
   }
 
   const readOnly = pending || doc.version.status !== "BORRADOR" || loaded.data?.version.status !== "BORRADOR";
+  const versionStrategy = strategies.data?.find((entry) => entry.id === doc.version.strategyId);
   const validation = validateVersionDocument(doc, {
     hasUnsavedChanges: dirty,
     hasActiveScoringRules: loaded.data?.hasActiveScoringRules ?? false,
+    strategy: versionStrategy
+      ? {
+          code: versionStrategy.code,
+          strategyType: versionStrategy.strategyType,
+          implemented: versionStrategy.implemented,
+        }
+      : null,
   });
   const selected = store.selectedNode;
   const subtest = selected.kind === "subtest" || selected.kind === "item"
@@ -624,6 +633,13 @@ export function BuilderLayout({
                 </>
               )}
 
+              {selected.kind === "dimensions" && (
+                <>
+                  <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="font-medium text-foreground">Escalas</span>
+                </>
+              )}
+
               {selected.kind === "baremos" && (
                 <>
                   <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
@@ -734,6 +750,31 @@ export function BuilderLayout({
               subtest={subtest}
               scoringRules={loaded.data?.scoringRulesBySubtestId[subtest.id ?? -1]}
               onSelectItem={(itemDraftId) => store.selectNode({ kind: "item", subtestDraftId: subtest.draftId, itemDraftId })}
+            />
+          )}
+          {selected.kind === "subtest" && subtest && (
+            <>
+              <OptionScoreMatrix
+                key={`matrix-${subtest.draftId}`}
+                document={doc}
+                subtest={subtest}
+                readOnly={readOnly}
+                canConfigureScoring={permissions.canConfigureScoring}
+                strategyType={versionStrategy?.strategyType}
+              />
+              <RuleParametersEditor
+                key={`rules-${subtest.draftId}`}
+                subtest={subtest}
+                readOnly={readOnly}
+                canConfigureScoring={permissions.canConfigureScoring}
+              />
+            </>
+          )}
+          {selected.kind === "dimensions" && (
+            <DimensionsPanel
+              document={doc}
+              readOnly={readOnly}
+              canConfigureScoring={permissions.canConfigureScoring}
             />
           )}
           {item && subtest && (

@@ -220,6 +220,58 @@ function makeRangeWire(id = 100, baremoId = 90) {
   };
 }
 
+function makeDimensionWire(
+  id: number,
+  code: string,
+  name: string,
+  order: number,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    id,
+    versionTestId: 10,
+    subtestId: null as number | null,
+    codigoDimension: code,
+    nombreDimension: name,
+    descripcion: null as string | null,
+    ordenPresentacion: order,
+    puntajeMinimo: null as number | null,
+    puntajeMaximo: null as number | null,
+    activa: true,
+    creadoEn: "2026-06-26T10:35:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeOptionScoreWire(
+  id: number,
+  ruleId: number,
+  optionId: number,
+  dimensionId: number,
+  score: number,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    id,
+    reglaCalificacionId: ruleId,
+    opcionId: optionId,
+    dimensionResultadoId: dimensionId,
+    puntaje: score,
+    peso: 1,
+    activa: true,
+    ...overrides,
+  };
+}
+
+const NORMATIVE_WIRE = {
+  criterioEdadMinima: 18,
+  criterioEdadMaxima: 25,
+  criterioSexoId: 2,
+  criterioCarreraId: 5,
+  vigenteDesde: "2026-01-01",
+  vigenteHasta: "2026-12-31",
+};
+
 beforeEach(() => {
   useStaffAuth.getState().setSession({
     token: "staff-jwt",
@@ -3174,6 +3226,7 @@ describe("cloneVersionFromSource", () => {
       http.get(`${API}/subtests/20/scoring-rules`, () =>
         HttpResponse.json(ok([makeRuleWire(80, 20, true)])),
       ),
+      http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok([]))),
       http.get(`${API}/test-versions/10/baremos`, () =>
         HttpResponse.json(ok([makeBaremoWire(90, 10)])),
       ),
@@ -3365,6 +3418,8 @@ describe("cloneVersionFromSource", () => {
         ),
       ),
       http.get(`${API}/test-versions/10/baremos`, () => HttpResponse.json(ok([]))),
+      http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok([]))),
+      http.get(`${API}/scoring-rules/82/option-scores`, () => HttpResponse.json(ok([]))),
       http.post(`${API}/tests/1/versions`, () =>
         HttpResponse.json(ok(makeVersionWire(200, 1, "BORRADOR", 1))),
       ),
@@ -3393,11 +3448,9 @@ describe("cloneVersionFromSource", () => {
     );
 
     const plan = await inspectVersionClonePlan(1, 10);
-    expect(plan.copiableRules.map((r) => r.rule.id)).toEqual([81]);
-    expect(plan.omittedRules.map((r) => [r.rule.id, r.rule.ruleType])).toEqual([
-      [82, "OPCION_DIMENSION"],
-      [83, "FORMULA"],
-    ]);
+    // OPCION_DIMENSION ya es copiable (con su matriz); FORMULA con dimensionId en parámetros no.
+    expect(plan.copiableRules.map((r) => r.rule.id)).toEqual([81, 82]);
+    expect(plan.omittedRules.map((r) => [r.rule.id, r.rule.ruleType])).toEqual([[83, "FORMULA"]]);
     expect(plan.hasOmissions).toBe(true);
 
     const result = await cloneVersionFromSource({
@@ -3416,6 +3469,14 @@ describe("cloneVersionFromSource", () => {
         parametersJson: '{"min":0,"max":100,"inclusive":true}',
         observation: "Rango numérico válido",
       },
+      {
+        strategyId: 1,
+        ruleType: "OPCION_DIMENSION",
+        itemId: null,
+        priority: 2,
+        parametersJson: "{}",
+        observation: null,
+      },
     ]);
     const pass2 = configPayloads[1] as {
       subtests: Array<{ items: Array<{ answerKey: { ruleId: number; expectedNumber: number } }> }>;
@@ -3426,13 +3487,15 @@ describe("cloneVersionFromSource", () => {
     });
     expect(result.status).toBe("cloned");
     if (result.status !== "cloned") throw new Error("Expected cloned");
-    expect(result.warnings).toHaveLength(2);
-    expect(result.warnings.join(" ")).toContain("OPCION_DIMENSION");
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings.join(" ")).toContain("FORMULA");
     expect(result.warnings.join(" ")).toContain("dimensionId");
+    expect(result.warnings.join(" ")).not.toContain("sin endpoints disponibles");
   });
 
-  it("MEDIO 4: con datos semilla, detecta baremos por dimensión antes de clonar, los omite sin fallar y copia el baremo total", async () => {
+  it("MEDIO 4: con datos semilla, copia las escalas y los baremos por escala (dimensionId remapeado) junto con el baremo total", async () => {
     const createdBaremoPayloads: Array<{ dimensionId?: number | null; code: string }> = [];
+    const createdDimensionBodies: Array<{ code: string; subtestId: number | null }> = [];
 
     server.use(
       http.get(`${API}/tests`, () => HttpResponse.json(ok([makeTestWire(1, "BFA", "Batería Factorial")]))),
@@ -3461,6 +3524,21 @@ describe("cloneVersionFromSource", () => {
       http.get(`${API}/subtests/2/scoring-rules`, () =>
         HttpResponse.json(ok([makeRuleWire(2, 2, true)])),
       ),
+      http.get(`${API}/test-versions/1/dimensions`, () =>
+        HttpResponse.json(
+          ok([
+            makeDimensionWire(1, "FI", "Figuras idénticas", 1, { versionTestId: 1, subtestId: 1 }),
+            makeDimensionWire(2, "DES", "Desplazamiento", 2, { versionTestId: 1, subtestId: 2 }),
+          ]),
+        ),
+      ),
+      http.post(`${API}/test-versions/201/dimensions`, async ({ request }) => {
+        const body = (await request.json()) as { code: string; subtestId: number | null };
+        createdDimensionBodies.push(body);
+        return HttpResponse.json(
+          ok(makeDimensionWire(body.code === "FI" ? 601 : 602, body.code, body.code, 1, { versionTestId: 201 })),
+        );
+      }),
       http.get(`${API}/test-versions/1/baremos`, () =>
         HttpResponse.json(
           ok([
@@ -3499,9 +3577,6 @@ describe("cloneVersionFromSource", () => {
       http.post(`${API}/baremos`, async ({ request }) => {
         const body = (await request.json()) as { dimensionId?: number | null; code: string };
         createdBaremoPayloads.push(body);
-        if (body.dimensionId != null) {
-          return HttpResponse.json({ success: false, message: "FK baremo_dimension_resultado" }, { status: 400 });
-        }
         return HttpResponse.json(ok({ ...makeBaremoWire(400, 201), codigoBaremo: body.code }));
       }),
       http.post(`${API}/baremos/400/ranges`, () =>
@@ -3510,8 +3585,9 @@ describe("cloneVersionFromSource", () => {
     );
 
     const plan = await inspectVersionClonePlan(1, 1);
-    expect(plan.omittedBaremos.map((b) => b.baremo.code)).toEqual(["BAR-FI", "BAR-DES"]);
-    expect(plan.copiableBaremos.map((b) => b.code)).toEqual(["BAR-BFA-T"]);
+    expect(plan.omittedBaremos).toEqual([]);
+    expect(plan.copiableBaremos.map((b) => b.code)).toEqual(["BAR-FI", "BAR-DES", "BAR-BFA-T"]);
+    expect(plan.sourceDimensions.map((d) => d.code)).toEqual(["FI", "DES"]);
 
     const result = await cloneVersionFromSource({
       testId: 1,
@@ -3520,15 +3596,19 @@ describe("cloneVersionFromSource", () => {
       permissions: fullPermissions,
     });
 
+    expect(createdDimensionBodies).toEqual([
+      expect.objectContaining({ code: "FI", subtestId: 101 }),
+      expect.objectContaining({ code: "DES", subtestId: 102 }),
+    ]);
     expect(createdBaremoPayloads).toEqual([
+      expect.objectContaining({ code: "BAR-FI", dimensionId: 601 }),
+      expect.objectContaining({ code: "BAR-DES", dimensionId: 602 }),
       expect.objectContaining({ code: "BAR-BFA-T", dimensionId: null }),
     ]);
     expect(result.status).toBe("cloned");
     if (result.status !== "cloned") throw new Error("Expected cloned");
     expect(result.copiedBaremos).toBe(true);
-    expect(result.warnings).toHaveLength(2);
-    expect(result.warnings.join(" ")).toContain("BAR-FI");
-    expect(result.warnings.join(" ")).toContain("BAR-DES");
+    expect(result.warnings).toEqual([]);
   });
 
   it("F3-FIX-2 (Hallazgo 2): cloneVersionFromSource verifica la firma antes de createVersion y devuelve plan_changed si cambió un baremo del origen", async () => {
@@ -3553,6 +3633,7 @@ describe("cloneVersionFromSource", () => {
       http.get(`${API}/subtests/20/scoring-rules`, () =>
         HttpResponse.json(ok([makeRuleWire(80, 20, true)])),
       ),
+      http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok([]))),
       http.get(`${API}/test-versions/10/baremos`, () => HttpResponse.json(ok(sourceBaremos))),
       http.get(`${API}/baremos/10/ranges`, () => HttpResponse.json(ok([makeRangeWire(100, 10)]))),
       http.post(`${API}/tests/1/versions`, () => {
@@ -3606,5 +3687,419 @@ describe("cloneVersionFromSource", () => {
     expect(clonedResult.status).toBe("cloned");
     if (clonedResult.status !== "cloned") throw new Error("Expected cloned");
     expect(clonedResult.warnings.join(" ")).toContain("BAR-TOT");
+  });
+});
+
+describe("baremos: escala y criterios normativos (F5)", () => {
+  function setupVersionHandlers(options: {
+    baremos: () => unknown[];
+    onPatch?: (id: number, body: Record<string, unknown>) => void;
+    onPost?: (body: Record<string, unknown>) => void;
+  }) {
+    server.use(
+      http.get(`${API}/tests`, () => HttpResponse.json(ok([makeTestWire(1)]))),
+      http.get(`${API}/tests/1/versions`, () => HttpResponse.json(ok([makeVersionWire(10, 1)]))),
+      http.get(`${API}/test-versions/10/subtests`, () =>
+        HttpResponse.json(ok([makeSubtestWire(20, 10, "MEM", "Memoria", 1)])),
+      ),
+      http.get(`${API}/subtests/20/clone-template`, () =>
+        HttpResponse.json(ok(makeTemplateWire(20, "MEM"))),
+      ),
+      http.get(`${API}/subtests/20/scoring-rules`, () =>
+        HttpResponse.json(ok([makeRuleWire(80, 20, true)])),
+      ),
+      http.get(`${API}/test-versions/10/baremos`, () => HttpResponse.json(ok(options.baremos()))),
+      http.get(`${API}/baremos/90/ranges`, () => HttpResponse.json(ok([]))),
+      http.get(`${API}/baremos/95/ranges`, () => HttpResponse.json(ok([]))),
+      http.post(`${API}/baremos`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        options.onPost?.(body);
+        return HttpResponse.json(ok({ ...makeBaremoWire(95, 10), codigoBaremo: body.code, nombre: body.name }));
+      }),
+      http.patch(`${API}/baremos/:id`, async ({ request, params }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        options.onPatch?.(Number(params.id), body);
+        return HttpResponse.json(ok({ ...makeBaremoWire(Number(params.id), 10), codigoBaremo: body.code, nombre: body.name }));
+      }),
+    );
+  }
+
+  async function saveWith(
+    doc: VersionDocument,
+    baseline: VersionDocument,
+  ): Promise<Awaited<ReturnType<typeof saveVersionDocument>>> {
+    return saveVersionDocument({
+      document: doc,
+      pendingFiles: {},
+      baselineDocument: baseline,
+      baselineSignature: documentSignature(baseline),
+      permissions: fullPermissions,
+    });
+  }
+
+  it("carga la escala y los seis criterios normativos del baremo", async () => {
+    setupVersionHandlers({
+      baremos: () => [{ ...makeBaremoWire(90, 10), dimensionResultadoId: 7, ...NORMATIVE_WIRE }],
+    });
+    const loaded = await loadVersionDocument(10, { testId: 1 });
+    expect(loaded.document.baremos[0]).toMatchObject({
+      dimensionId: 7,
+      minAge: 18,
+      maxAge: 25,
+      sexId: 2,
+      careerId: 5,
+      validFrom: "2026-01-01",
+      validTo: "2026-12-31",
+    });
+  });
+
+  it("un baremo sin criterios se carga con todos en null", async () => {
+    setupVersionHandlers({ baremos: () => [makeBaremoWire(90, 10)] });
+    const loaded = await loadVersionDocument(10, { testId: 1 });
+    expect(loaded.document.baremos[0]).toMatchObject({
+      minAge: null,
+      maxAge: null,
+      sexId: null,
+      careerId: null,
+      validFrom: null,
+      validTo: null,
+    });
+  });
+
+  it("POST /baremos envía solo los criterios con valor (sin clearNormativeCriteria)", async () => {
+    const posts: Record<string, unknown>[] = [];
+    setupVersionHandlers({ baremos: () => [], onPost: (b) => posts.push(b) });
+    const loaded = await loadVersionDocument(10, { testId: 1 });
+    const baseline = loaded.document;
+    const reducer = createDocumentReducer(makeDeterministicDraftIdFactory(5000));
+    let doc = reducer(baseline, {
+      type: "ADD_BAREMO",
+      input: { code: "BAR-JOV", name: "Jóvenes", dimensionId: 7, minAge: 18, maxAge: 25, sexId: 2 },
+    });
+    doc = reducer(doc, {
+      type: "UPDATE_BAREMO",
+      baremoDraftId: doc.baremos[0]!.draftId,
+      patch: { validFrom: "2026-03-01" },
+    });
+
+    await saveWith(doc, baseline);
+
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({
+      dimensionId: 7,
+      minAge: 18,
+      maxAge: 25,
+      sexId: 2,
+      validFrom: "2026-03-01",
+    });
+    expect(posts[0]).not.toHaveProperty("careerId");
+    expect(posts[0]).not.toHaveProperty("validTo");
+    expect(posts[0]).not.toHaveProperty("clearNormativeCriteria");
+  });
+
+  it("PATCH sin quitar criterios envía los criterios actuales y no clearNormativeCriteria", async () => {
+    const patches: Record<string, unknown>[] = [];
+    setupVersionHandlers({
+      baremos: () => [{ ...makeBaremoWire(90, 10), ...NORMATIVE_WIRE }],
+      onPatch: (_id, b) => patches.push(b),
+    });
+    const loaded = await loadVersionDocument(10, { testId: 1 });
+    const baseline = loaded.document;
+    const reducer = createDocumentReducer(makeDeterministicDraftIdFactory(5100));
+    const doc = reducer(baseline, {
+      type: "UPDATE_BAREMO",
+      baremoDraftId: baseline.baremos[0]!.draftId,
+      patch: { minAge: 20, name: "Nuevo nombre" },
+    });
+
+    await saveWith(doc, baseline);
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({
+      name: "Nuevo nombre",
+      minAge: 20,
+      maxAge: 25,
+      sexId: 2,
+      careerId: 5,
+      validFrom: "2026-01-01",
+      validTo: "2026-12-31",
+    });
+    expect(patches[0]).not.toHaveProperty("clearNormativeCriteria");
+  });
+
+  it("PATCH que quita un criterio envía clearNormativeCriteria:true con TODOS los criterios no nulos restantes", async () => {
+    const patches: Record<string, unknown>[] = [];
+    setupVersionHandlers({
+      baremos: () => [{ ...makeBaremoWire(90, 10), ...NORMATIVE_WIRE }],
+      onPatch: (_id, b) => patches.push(b),
+    });
+    const loaded = await loadVersionDocument(10, { testId: 1 });
+    const baseline = loaded.document;
+    const reducer = createDocumentReducer(makeDeterministicDraftIdFactory(5200));
+    const doc = reducer(baseline, {
+      type: "UPDATE_BAREMO",
+      baremoDraftId: baseline.baremos[0]!.draftId,
+      patch: { careerId: null, validTo: null },
+    });
+
+    await saveWith(doc, baseline);
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({
+      clearNormativeCriteria: true,
+      minAge: 18,
+      maxAge: 25,
+      sexId: 2,
+      validFrom: "2026-01-01",
+    });
+    expect(patches[0]).not.toHaveProperty("careerId");
+    expect(patches[0]).not.toHaveProperty("validTo");
+  });
+
+  it("PATCH que quita la escala (Total de la versión) envía dimensionId null sin pedir clearNormativeCriteria", async () => {
+    const patches: Record<string, unknown>[] = [];
+    setupVersionHandlers({
+      baremos: () => [{ ...makeBaremoWire(90, 10), dimensionResultadoId: 7 }],
+      onPatch: (_id, b) => patches.push(b),
+    });
+    const loaded = await loadVersionDocument(10, { testId: 1 });
+    const baseline = loaded.document;
+    const reducer = createDocumentReducer(makeDeterministicDraftIdFactory(5300));
+    const doc = reducer(baseline, {
+      type: "UPDATE_BAREMO",
+      baremoDraftId: baseline.baremos[0]!.draftId,
+      patch: { dimensionId: null },
+    });
+
+    await saveWith(doc, baseline);
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.dimensionId ?? null).toBeNull();
+    expect(patches[0]).not.toHaveProperty("clearNormativeCriteria");
+  });
+});
+
+describe("cloneVersionFromSource: escalas, matriz opción-dimensión y baremos por escala (F4/F5)", () => {
+  interface MatrixScenario {
+    onDimensionPost?: (body: Record<string, unknown>) => void;
+    onMatrixPut?: (ruleId: number, body: { rows: Array<Record<string, unknown>> }) => void;
+    onBaremoPost?: (body: Record<string, unknown>) => void;
+    onRulePost?: (body: Record<string, unknown>) => void;
+    sourceBaremos?: unknown[];
+    sourceDimensions?: unknown[];
+  }
+
+  function setupMatrixScenario(scenario: MatrixScenario = {}) {
+    const dimensions = scenario.sourceDimensions ?? [
+      makeDimensionWire(7, "ANS", "Ansiedad", 1, {
+        subtestId: 20,
+        descripcion: "Escala de ansiedad",
+        puntajeMinimo: 0,
+        puntajeMaximo: 10,
+      }),
+      makeDimensionWire(8, "DEP", "Depresión", 2, { activa: false }),
+    ];
+    const baremos = scenario.sourceBaremos ?? [
+      makeBaremoWire(90, 10),
+      {
+        ...makeBaremoWire(91, 10),
+        dimensionResultadoId: 7,
+        codigoBaremo: "BAR-ANS",
+        nombre: "Baremo Ansiedad",
+        ...NORMATIVE_WIRE,
+      },
+    ];
+    server.use(
+      http.get(`${API}/tests`, () => HttpResponse.json(ok([makeTestWire(1)]))),
+      http.get(`${API}/tests/1/versions`, () => HttpResponse.json(ok([makeVersionWire(10, 1)]))),
+      http.get(`${API}/test-versions/10/subtests`, () =>
+        HttpResponse.json(ok([makeSubtestWire(20, 10, "MEM", "Memoria", 1)])),
+      ),
+      http.get(`${API}/subtests/20/clone-template`, () =>
+        HttpResponse.json(ok(makeTemplateWire(20, "MEM", { includeKey: false }))),
+      ),
+      http.get(`${API}/subtests/20/scoring-rules`, () =>
+        HttpResponse.json(ok([makeRuleWire(81, 20, true, "OPCION_DIMENSION")])),
+      ),
+      http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok(dimensions))),
+      http.get(`${API}/scoring-rules/81/option-scores`, () =>
+        HttpResponse.json(
+          ok([
+            makeOptionScoreWire(1, 81, 2010, 7, 2, { peso: 1.5 }),
+            makeOptionScoreWire(2, 81, 2011, 7, 3),
+            makeOptionScoreWire(3, 81, 2010, 8, 0, { activa: false }),
+            // Sin correspondencia: opción inexistente y escala inexistente en el origen
+            makeOptionScoreWire(4, 81, 9999, 7, 1),
+            makeOptionScoreWire(5, 81, 2011, 77, 1),
+          ]),
+        ),
+      ),
+      http.get(`${API}/test-versions/10/baremos`, () => HttpResponse.json(ok(baremos))),
+      http.get(`${API}/baremos/90/ranges`, () => HttpResponse.json(ok([makeRangeWire(100, 90)]))),
+      http.get(`${API}/baremos/91/ranges`, () => HttpResponse.json(ok([makeRangeWire(101, 91)]))),
+      http.post(`${API}/tests/1/versions`, () =>
+        HttpResponse.json(ok(makeVersionWire(200, 1, "BORRADOR", 1))),
+      ),
+      http.post(`${API}/test-versions/200/configuration`, () =>
+        HttpResponse.json(ok([makeSubtestWire(300, 200, "MEM", "Memoria", 1)])),
+      ),
+      http.post(`${API}/test-versions/200/dimensions`, async ({ request }) => {
+        const body = (await request.json()) as { code: string; order: number };
+        scenario.onDimensionPost?.(body);
+        return HttpResponse.json(
+          ok(makeDimensionWire(body.code === "ANS" ? 700 : 701, body.code, body.code, body.order, { versionTestId: 200 })),
+        );
+      }),
+      http.get(`${API}/subtests/300/clone-template`, () =>
+        HttpResponse.json(ok(makeTemplateWire(300, "MEM", { includeKey: false }))),
+      ),
+      http.post(`${API}/subtests/300/scoring-rules`, async ({ request }) => {
+        scenario.onRulePost?.((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json(ok(makeRuleWire(999, 300, true, "OPCION_DIMENSION")));
+      }),
+      http.put(`${API}/scoring-rules/999/option-scores`, async ({ request }) => {
+        const body = (await request.json()) as { rows: Array<Record<string, unknown>> };
+        scenario.onMatrixPut?.(999, body);
+        return HttpResponse.json(ok([]));
+      }),
+      http.post(`${API}/baremos`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        scenario.onBaremoPost?.(body);
+        return HttpResponse.json(ok({ ...makeBaremoWire(400, 200), codigoBaremo: body.code }));
+      }),
+      http.post(`${API}/baremos/400/ranges`, () => HttpResponse.json(ok(makeRangeWire(500, 400)))),
+    );
+  }
+
+  it("el plan incluye escalas y matriz, marca las filas sin correspondencia y la firma cambia con los criterios", async () => {
+    setupMatrixScenario();
+    const plan = await inspectVersionClonePlan(1, 10);
+
+    expect(plan.omittedRules).toEqual([]);
+    expect(plan.copiableRules.map((r) => r.rule.ruleType)).toEqual(["OPCION_DIMENSION"]);
+    expect(plan.sourceDimensions.map((d) => d.code)).toEqual(["ANS", "DEP"]);
+    expect(plan.optionScoresByRuleId[81]).toHaveLength(3);
+    expect(plan.omittedOptionScores.map((o) => [o.optionId, o.dimensionId])).toEqual([
+      [9999, 7],
+      [2011, 77],
+    ]);
+    expect(plan.omittedOptionScores[0]?.reason).toContain("opción #9999");
+    expect(plan.omittedOptionScores[1]?.reason).toContain("escala #77");
+    expect(plan.omittedBaremos).toEqual([]);
+    expect(plan.copiableBaremos.map((b) => b.code)).toEqual(["BAR-GEN", "BAR-ANS"]);
+    expect(plan.hasOmissions).toBe(true);
+
+    // Cambiar un criterio del baremo origen cambia la firma del plan
+    setupMatrixScenario({
+      sourceBaremos: [
+        makeBaremoWire(90, 10),
+        {
+          ...makeBaremoWire(91, 10),
+          dimensionResultadoId: 7,
+          codigoBaremo: "BAR-ANS",
+          nombre: "Baremo Ansiedad",
+          ...NORMATIVE_WIRE,
+          criterioEdadMaxima: 30,
+        },
+      ],
+    });
+    const changed = await inspectVersionClonePlan(1, 10);
+    expect(changed.signature).not.toBe(plan.signature);
+  });
+
+  it("copia escalas (con subtest remapeado), matriz con opciones y escalas remapeadas y baremos por escala con criterios", async () => {
+    const dimensionBodies: Array<Record<string, unknown>> = [];
+    const matrixBodies: Array<{ rows: Array<Record<string, unknown>> }> = [];
+    const baremoBodies: Array<Record<string, unknown>> = [];
+    const ruleBodies: Array<Record<string, unknown>> = [];
+    setupMatrixScenario({
+      onDimensionPost: (b) => dimensionBodies.push(b),
+      onMatrixPut: (_id, b) => matrixBodies.push(b),
+      onBaremoPost: (b) => baremoBodies.push(b),
+      onRulePost: (b) => ruleBodies.push(b),
+    });
+
+    const result = await cloneVersionFromSource({
+      testId: 1,
+      sourceVersionId: 10,
+      versionPayload: { number: "2.0", strategyId: 1 },
+      permissions: fullPermissions,
+    });
+
+    expect(result.status).toBe("cloned");
+    if (result.status !== "cloned") throw new Error("Expected cloned");
+
+    expect(dimensionBodies).toEqual([
+      {
+        code: "ANS",
+        name: "Ansiedad",
+        description: "Escala de ansiedad",
+        subtestId: 300,
+        order: 1,
+        minScore: 0,
+        maxScore: 10,
+        active: true,
+      },
+      expect.objectContaining({ code: "DEP", subtestId: null, order: 2, active: false }),
+    ]);
+    expect(ruleBodies).toEqual([expect.objectContaining({ ruleType: "OPCION_DIMENSION" })]);
+    expect(matrixBodies).toEqual([
+      {
+        rows: [
+          { optionId: 30010, dimensionId: 700, score: 2, weight: 1.5, active: true },
+          { optionId: 30011, dimensionId: 700, score: 3, weight: 1, active: true },
+          { optionId: 30010, dimensionId: 701, score: 0, weight: 1, active: false },
+        ],
+      },
+    ]);
+    expect(baremoBodies).toEqual([
+      expect.objectContaining({ code: "BAR-GEN", versionId: 200 }),
+      expect.objectContaining({
+        code: "BAR-ANS",
+        dimensionId: 700,
+        minAge: 18,
+        maxAge: 25,
+        sexId: 2,
+        careerId: 5,
+        validFrom: "2026-01-01",
+        validTo: "2026-12-31",
+      }),
+    ]);
+    expect(baremoBodies[0]).not.toHaveProperty("minAge");
+    expect(result.copiedBaremos).toBe(true);
+    // Las dos filas sin correspondencia se reportan como advertencia
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain("2 fila(s) omitida(s)");
+  });
+
+  it("sin CALIFICACION_CONFIGURAR no crea escalas ni matriz y omite con advertencia los baremos por escala", async () => {
+    let dimensionPosts = 0;
+    let matrixPuts = 0;
+    const baremoBodies: Array<Record<string, unknown>> = [];
+    setupMatrixScenario({
+      onDimensionPost: () => {
+        dimensionPosts += 1;
+      },
+      onMatrixPut: () => {
+        matrixPuts += 1;
+      },
+      onBaremoPost: (b) => baremoBodies.push(b),
+    });
+
+    const result = await cloneVersionFromSource({
+      testId: 1,
+      sourceVersionId: 10,
+      versionPayload: { number: "2.0", strategyId: 1 },
+      permissions: { canEdit: true, canConfigureScoring: false, canConfigureBaremos: true },
+    });
+
+    expect(result.status).toBe("cloned");
+    if (result.status !== "cloned") throw new Error("Expected cloned");
+    expect(dimensionPosts).toBe(0);
+    expect(matrixPuts).toBe(0);
+    expect(baremoBodies.map((b) => b.code)).toEqual(["BAR-GEN"]);
+    const warnings = result.warnings.join(" ");
+    expect(warnings).toContain("CALIFICACION_CONFIGURAR");
+    expect(warnings).toContain("BAR-ANS");
   });
 });

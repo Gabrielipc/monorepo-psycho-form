@@ -493,6 +493,69 @@ describe("documentReducer", () => {
     expect(saved.dirtyNodeIds).toEqual([]);
   });
 
+  it("F5: ADD_BAREMO/UPDATE_BAREMO manejan escala y criterios normativos (null por defecto) y marcan el baremo como modificado", () => {
+    const reducer = createDocumentReducer(makeDeterministicDraftIdFactory(900));
+    let doc = createCleanDocument();
+
+    doc = reducer(doc, { type: "ADD_BAREMO", input: { draftId: "bar-def" } });
+    expect(doc.baremos[1]).toMatchObject({
+      dimensionId: null,
+      minAge: null,
+      maxAge: null,
+      sexId: null,
+      careerId: null,
+      validFrom: null,
+      validTo: null,
+    });
+
+    doc = reducer(doc, {
+      type: "ADD_BAREMO",
+      input: {
+        draftId: "bar-crit",
+        dimensionId: 7,
+        minAge: 18,
+        maxAge: 25,
+        sexId: 2,
+        careerId: 5,
+        validFrom: "2026-01-01",
+        validTo: "2026-12-31",
+      },
+    });
+    expect(doc.baremos[2]).toMatchObject({
+      dimensionId: 7,
+      minAge: 18,
+      maxAge: 25,
+      sexId: 2,
+      careerId: 5,
+      validFrom: "2026-01-01",
+      validTo: "2026-12-31",
+    });
+
+    // Un baremo persistido y limpio pasa a UPDATED y dirty al editar un criterio
+    expect(doc.dirtyNodeIds).not.toContain("baremo:bar-90");
+    doc = reducer(doc, {
+      type: "UPDATE_BAREMO",
+      baremoDraftId: "bar-90",
+      patch: { dimensionId: 7, minAge: 30, careerId: 5 },
+    });
+    expect(doc.baremos[0]).toMatchObject({
+      status: "UPDATED",
+      dimensionId: 7,
+      minAge: 30,
+      careerId: 5,
+      maxAge: null,
+    });
+    expect(doc.dirtyNodeIds).toContain("baremo:bar-90");
+
+    // Quitar un criterio (null) también es un cambio
+    doc = reducer(doc, {
+      type: "UPDATE_BAREMO",
+      baremoDraftId: "bar-90",
+      patch: { minAge: null, careerId: null },
+    });
+    expect(doc.baremos[0]).toMatchObject({ minAge: null, careerId: null, dimensionId: 7 });
+  });
+
   it("MEDIO 5: detectOrderCollisions detecta permutaciones bajo B18 y REVERT_REORDERING revierte solo el orden conservando demás cambios", () => {
     const reducer = createDocumentReducer(makeDeterministicDraftIdFactory(800));
     const baseline = createCleanDocument();

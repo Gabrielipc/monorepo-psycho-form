@@ -12,13 +12,30 @@ import {
   type VersionDocument,
 } from "./types";
 
-export const UNSUPPORTED_SCORING_KEY_CODE = "UNSUPPORTED_SCORING_KEY";
-export const UNSUPPORTED_SCORING_KEY_MESSAGE =
-  "La calificación automática todavía no admite este tipo de clave: ignora los códigos o valores esperados, así que el ítem se calificaría mal (con cero o con puntaje completo por una selección parcial). Usa una sola opción correcta o márcalo para revisión manual.";
+export interface ValidateDocumentStrategy {
+  code: string;
+  strategyType: string;
+  implemented: boolean;
+}
 
 export interface ValidateDocumentOptions {
   hasUnsavedChanges?: boolean;
   hasActiveScoringRules?: boolean;
+  /** Estrategia de calificación de la versión; habilita las reglas que dependen de ella. */
+  strategy?: ValidateDocumentStrategy | null;
+}
+
+/** Misma normalización de códigos que usa el backend (ClaveCorrectnessEvaluator.normalizeCode). */
+const normalizeOptionCode = (value: string): string => value.trim().toUpperCase();
+
+/** Códigos separados por coma: recorte, mayúsculas, sin vacíos ni duplicados (como el backend). */
+function parseExpectedCodes(raw: string | null): string[] {
+  if (raw === null || raw.trim() === "") return [];
+  const codes = raw
+    .split(",")
+    .map(normalizeOptionCode)
+    .filter((code) => code !== "");
+  return [...new Set(codes)];
 }
 
 export interface PublicationChecklistItem {
@@ -179,6 +196,15 @@ export function validateVersionDocument(
       severity: "error",
       code: "VERSION_STRATEGY_REQUIRED",
       message: "Debe seleccionar una estrategia de calificación para la versión.",
+      node: versionNode,
+      field: "strategyId",
+    });
+  }
+  if (options?.strategy && options.strategy.implemented === false) {
+    pushProblem(problems, {
+      severity: "error",
+      code: "VERSION_STRATEGY_NOT_IMPLEMENTED",
+      message: `La estrategia de calificación "${options.strategy.code}" todavía no tiene implementación: la versión no se podrá aprobar ni publicar.`,
       node: versionNode,
       field: "strategyId",
     });
@@ -377,8 +403,13 @@ export function validateVersionDocument(
         hasExpectedNumber ||
         activeKey.requiresManualReview === true;
 
+      // Con CLAVE_SIMPLE un ítem sin clave ya reporta MISSING_ANSWER_KEY; no se repite
+      // el problema específico del tipo (opción correcta o valor esperado).
+      const missingKeyReported =
+        options?.strategy?.strategyType === "CLAVE_SIMPLE" && activeKey === null;
+
       if (SINGLE_KEY_OPTION_RESPONSE_TYPES.has(item.responseType) && !activeKey?.requiresManualReview) {
-        if (!hasValidCorrectOption) {
+        if (!hasValidCorrectOption && !missingKeyReported) {
           pushProblem(problems, {
             severity: "error",
             code: "MISSING_CORRECT_OPTION",
@@ -394,7 +425,7 @@ export function validateVersionDocument(
       }
 
       if (item.responseType === "NUMERICA") {
-        if (!activeKey?.requiresManualReview && !hasExpectedNumber) {
+        if (!activeKey?.requiresManualReview && !hasExpectedNumber && !missingKeyReported) {
           pushProblem(problems, {
             severity: "error",
             code: "MISSING_EXPECTED_NUMBER",
@@ -426,6 +457,7 @@ export function validateVersionDocument(
       if (
         !SINGLE_KEY_OPTION_RESPONSE_TYPES.has(item.responseType) &&
         item.responseType !== "NUMERICA" &&
+        item.responseType !== "OPCION_MULTIPLE" &&
         activeKey !== null &&
         !satisfiesCkClaveTipo
       ) {
@@ -440,39 +472,81 @@ export function validateVersionDocument(
         });
       }
 
-      // El backend (ClaveSimpleScoringService) solo puntúa si la clave tiene una
-      // única opción correcta (opcionCorrecta) que figure entre las seleccionadas.
-      // Claves con texto esperado ("A,B") o valor numérico puntúan siempre cero,
-      // salvo que el ítem se marque para revisión manual. No bloquea guardar.
+      // Reglas de OPCION_MULTIPLE alineadas con el backend (ClaveCorrectnessEvaluator):
+      // el conjunto correcto sale de los códigos del texto esperado ("A,C") y, si no hay
+      // códigos, de la opción correcta singular.
       if (
+        item.responseType === "OPCION_MULTIPLE" &&
         activeKey !== null &&
-        !activeKey.requiresManualReview &&
-        !SINGLE_KEY_OPTION_RESPONSE_TYPES.has(item.responseType) &&
-        (!hasValidCorrectOption ||
-          // Un correctOption heredado no hace calificable la clave: el backend ignora
-          // el texto/valor esperado y daría puntaje completo a una respuesta parcial.
-          (item.responseType === "OPCION_MULTIPLE" && hasExpectedText) ||
-          (item.responseType !== "OPCION_MULTIPLE" && (hasExpectedText || hasExpectedNumber)))
+        !activeKey.requiresManualReview
       ) {
-        pushProblem(problems, {
-          severity: "error",
-          code: UNSUPPORTED_SCORING_KEY_CODE,
-          message: UNSUPPORTED_SCORING_KEY_MESSAGE,
-          node: itemNode,
-          field: "answerKey",
-        });
+        const expectedCodes = parseExpectedCodes(activeKey.expectedText);
+        if (expectedCodes.length > 0) {
+          const activeCodes = new Set(activeOptions.map((opt) => normalizeOptionCode(opt.code)));
+          const unknown = expectedCodes.filter((code) => !activeCodes.has(code));
+          if (unknown.length > 0) {
+            pushProblem(problems, {
+              severity: "error",
+              code: "ANSWER_KEY_UNKNOWN_OPTION_CODE",
+              message: `La clave de respuesta menciona códigos que no son opciones activas del ítem: ${unknown.join(", ")}.`,
+              node: itemNode,
+              field: "answerKey.expectedText",
+            });
+          }
+        } else if (!hasValidCorrectOption) {
+          if (!satisfiesCkClaveTipo) {
+            pushProblem(problems, {
+              severity: "error",
+              code: "INVALID_ANSWER_KEY",
+              message:
+                "La clave de respuesta activa debe definir opciones/texto esperado, valor numérico o revisión manual (ck_clave_tipo).",
+              node: itemNode,
+              field: "answerKey",
+              blocksSave: true,
+            });
+          } else if (hasExpectedText) {
+            pushProblem(problems, {
+              severity: "error",
+              code: "INVALID_ANSWER_KEY",
+              message:
+                "El texto esperado solo contiene separadores: indica los códigos de las opciones correctas separados por coma (por ejemplo \"A,C\").",
+              node: itemNode,
+              field: "answerKey.expectedText",
+            });
+          } else {
+            pushProblem(problems, {
+              severity: "error",
+              code: "MISSING_CORRECT_OPTION",
+              message:
+                "Los ítems de selección múltiple requieren una opción correcta activa o los códigos esperados separados por coma (por ejemplo \"A,C\").",
+              node: itemNode,
+              field: "answerKey",
+            });
+          }
+        }
       }
 
       if (
         item.responseType === "TEXTO_ABIERTO" &&
-        !activeKey?.requiresManualReview &&
-        (!activeKey?.expectedText || activeKey.expectedText.trim() === "")
+        activeKey !== null &&
+        !activeKey.requiresManualReview &&
+        !hasExpectedText
       ) {
         pushProblem(problems, {
-          severity: "warning",
-          code: "OPEN_TEXT_WITHOUT_REVIEW_OR_EXPECTED",
+          severity: "error",
+          code: "MISSING_EXPECTED_TEXT",
           message:
-            "Ítem de texto abierto sin revisión manual ni texto esperado de referencia.",
+            "Los ítems de texto abierto requieren un texto esperado o revisión manual.",
+          node: itemNode,
+          field: "answerKey.expectedText",
+        });
+      }
+
+      if (options?.strategy?.strategyType === "CLAVE_SIMPLE" && activeKey === null) {
+        pushProblem(problems, {
+          severity: "error",
+          code: "MISSING_ANSWER_KEY",
+          message: `El ítem ${item.code.trim() || "(sin código)"} no tiene clave de respuesta; la estrategia de la versión la exige.`,
           node: itemNode,
           field: "answerKey",
         });
@@ -535,6 +609,53 @@ export function validateVersionDocument(
         message: "El nombre del baremo es obligatorio.",
         node: baremoNode,
         field: "name",
+        blocksSave: baremoDirty,
+      });
+    }
+
+    const label = baremo.name || baremo.code;
+    for (const [field, age] of [["minAge", baremo.minAge], ["maxAge", baremo.maxAge]] as const) {
+      if (age !== null && (!Number.isInteger(age) || age < 0 || age > 120)) {
+        pushProblem(problems, {
+          severity: "error",
+          code: "BAREMO_AGE_OUT_OF_RANGE",
+          message: `La edad del baremo "${label}" debe ser un entero entre 0 y 120.`,
+          node: baremoNode,
+          field,
+          blocksSave: baremoDirty,
+        });
+      }
+    }
+    if (baremo.minAge !== null && baremo.maxAge !== null && baremo.minAge > baremo.maxAge) {
+      pushProblem(problems, {
+        severity: "error",
+        code: "BAREMO_AGE_RANGE_INVERTED",
+        message: `La edad mínima del baremo "${label}" es mayor que la máxima.`,
+        node: baremoNode,
+        field: "minAge",
+        blocksSave: baremoDirty,
+      });
+    }
+    const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+    for (const [field, date] of [["validFrom", baremo.validFrom], ["validTo", baremo.validTo]] as const) {
+      if (date !== null && !isoDate.test(date)) {
+        pushProblem(problems, {
+          severity: "error",
+          code: "BAREMO_INVALID_DATE",
+          message: `La fecha de vigencia del baremo "${label}" no es válida.`,
+          node: baremoNode,
+          field,
+          blocksSave: baremoDirty,
+        });
+      }
+    }
+    if (baremo.validFrom !== null && baremo.validTo !== null && baremo.validFrom > baremo.validTo) {
+      pushProblem(problems, {
+        severity: "error",
+        code: "BAREMO_VALIDITY_INVERTED",
+        message: `La vigencia del baremo "${label}" termina antes de empezar.`,
+        node: baremoNode,
+        field: "validFrom",
         blocksSave: baremoDirty,
       });
     }
@@ -628,6 +749,7 @@ export function validateVersionDocument(
           "VERSION_NUMBER_REQUIRED",
           "INVALID_VERSION_TIME_LIMIT",
           "VERSION_STRATEGY_REQUIRED",
+          "VERSION_STRATEGY_NOT_IMPLEMENTED",
         ]),
       ),
       severity: "error",
@@ -663,7 +785,9 @@ export function validateVersionDocument(
           "MISSING_EXPECTED_NUMBER",
           "NEGATIVE_NUMERIC_TOLERANCE",
           "INVALID_ANSWER_KEY",
-          UNSUPPORTED_SCORING_KEY_CODE,
+          "ANSWER_KEY_UNKNOWN_OPTION_CODE",
+          "MISSING_EXPECTED_TEXT",
+          "MISSING_ANSWER_KEY",
         ]),
       ),
       severity: "error",
@@ -680,6 +804,10 @@ export function validateVersionDocument(
           "BAREMO_RANGE_CATEGORY_REQUIRED",
           "BAREMO_RANGE_PERCENTILE_OUT_OF_RANGE",
           "BAREMO_RANGES_OVERLAP",
+          "BAREMO_AGE_OUT_OF_RANGE",
+          "BAREMO_AGE_RANGE_INVERTED",
+          "BAREMO_INVALID_DATE",
+          "BAREMO_VALIDITY_INVERTED",
         ]),
       ),
       severity: activeBaremos.length === 0 ? "warning" : "error",

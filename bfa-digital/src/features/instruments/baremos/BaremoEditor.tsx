@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   AlertTriangle,
@@ -27,6 +28,8 @@ import {
   type ValidationReport,
   type VersionDocument,
 } from "../document";
+import { catalogListQuery } from "../../catalogs/queries";
+import { dimensionsQuery } from "../queries";
 import { RangeTable } from "./RangeTable";
 
 export interface BaremoEditorProps {
@@ -37,6 +40,26 @@ export interface BaremoEditorProps {
   canConfigureBaremos: boolean;
   onSelectBaremo: (baremoDraftId?: string) => void;
   onDispatch: (action: DocumentAction) => void;
+}
+
+const NATIVE_SELECT_CLASS =
+  "border-input bg-input-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 flex h-9 w-full rounded-md border px-2.5 py-1 text-sm outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20";
+
+const MAX_AGE_CRITERION = 120;
+
+/** Convierte el texto de un input numérico en entero o null (vacío / no numérico). */
+function parseAgeInput(raw: string): number | null {
+  if (raw.trim() === "") return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? Math.trunc(parsed) : null;
+}
+
+function parseCatalogId(raw: string): number | null {
+  return raw === "" ? null : Number(raw);
+}
+
+function isAgeOutOfRange(value: number | null): boolean {
+  return value !== null && (value < 0 || value > MAX_AGE_CRITERION);
 }
 
 const PERSISTED_BAREMO_LOCK_MESSAGE =
@@ -96,6 +119,19 @@ export function BaremoEditor({
   const groupId = useId();
   const descId = useId();
   const deleteHintId = useId();
+  const scaleId = useId();
+  const minAgeId = useId();
+  const maxAgeId = useId();
+  const sexId = useId();
+  const careerId = useId();
+  const validFromId = useId();
+  const validToId = useId();
+  const criteriaHintId = useId();
+
+  const versionId = document.version.versionId;
+  const dimensions = useQuery(dimensionsQuery(versionId));
+  const sexCatalog = useQuery(catalogListQuery("sexos"));
+  const careerCatalog = useQuery(catalogListQuery("carreras"));
 
   const editable = !readOnly && canConfigureBaremos;
 
@@ -157,6 +193,57 @@ export function BaremoEditor({
   };
 
   const canDeleteBaremo = editable && activeBaremo !== null && activeBaremo.id === null;
+
+  // Escalas: solo las activas, más la que ya apunta el baremo aunque esté inactiva o sea desconocida.
+  const scaleOptions = useMemo(() => {
+    const all = dimensions.data ?? [];
+    const currentId = activeBaremo?.dimensionId ?? null;
+    const options = all
+      .filter((dimension) => dimension.active || dimension.id === currentId)
+      .sort((a, b) => a.order - b.order || a.id - b.id)
+      .map((dimension) => ({
+        id: dimension.id,
+        label: `${dimension.code} — ${dimension.name}${dimension.active ? "" : " (inactiva)"}`,
+      }));
+    if (currentId !== null && !options.some((option) => option.id === currentId)) {
+      options.push({ id: currentId, label: `Escala #${currentId} (no disponible)` });
+    }
+    return options;
+  }, [dimensions.data, activeBaremo?.dimensionId]);
+
+  const catalogOptions = (
+    items: ReadonlyArray<{ id: number; name: string; status: string }> | undefined,
+    currentId: number | null,
+    fallbackLabel: string,
+  ) => {
+    const options = (items ?? [])
+      .filter((item) => item.status !== "INACTIVO" || item.id === currentId)
+      .map((item) => ({ id: item.id, label: item.name }));
+    if (currentId !== null && !options.some((option) => option.id === currentId)) {
+      options.push({ id: currentId, label: `${fallbackLabel} #${currentId}` });
+    }
+    return options;
+  };
+  const sexOptions = catalogOptions(sexCatalog.data, activeBaremo?.sexId ?? null, "Sexo");
+  const careerOptions = catalogOptions(
+    careerCatalog.data,
+    activeBaremo?.careerId ?? null,
+    "Carrera",
+  );
+
+  // Validación local de criterios (el esquema del documento no los valida todavía).
+  const minAgeOutOfRange = isAgeOutOfRange(activeBaremo?.minAge ?? null);
+  const maxAgeOutOfRange = isAgeOutOfRange(activeBaremo?.maxAge ?? null);
+  const ageRangeInvalid =
+    activeBaremo !== null &&
+    activeBaremo.minAge !== null &&
+    activeBaremo.maxAge !== null &&
+    activeBaremo.minAge > activeBaremo.maxAge;
+  const validityInvalid =
+    activeBaremo !== null &&
+    activeBaremo.validFrom !== null &&
+    activeBaremo.validTo !== null &&
+    activeBaremo.validFrom > activeBaremo.validTo;
 
   return (
     <div className="space-y-4" data-slot="baremo-editor">
@@ -416,6 +503,188 @@ export function BaremoEditor({
                 onChange={(event) => updateBaremo({ description: event.target.value })}
               />
             </div>
+
+            <fieldset
+              className="space-y-3 border-t border-border pt-4"
+              data-slot="baremo-criteria"
+              aria-describedby={criteriaHintId}
+            >
+              <legend className="text-sm font-semibold text-foreground">
+                Escala y criterios de aplicación
+              </legend>
+              <p id={criteriaHintId} className="text-xs text-muted-foreground">
+                Al calificar se usa el baremo más específico que aplica al participante (edad, sexo,
+                carrera y fecha).
+              </p>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div className="space-y-1.5 md:col-span-3">
+                  <Label htmlFor={scaleId} className="text-sm font-medium text-foreground">
+                    Escala
+                  </Label>
+                  <select
+                    id={scaleId}
+                    value={activeBaremo.dimensionId === null ? "" : String(activeBaremo.dimensionId)}
+                    disabled={!editable}
+                    onChange={(event) =>
+                      updateBaremo({ dimensionId: parseCatalogId(event.target.value) })
+                    }
+                    className={NATIVE_SELECT_CLASS}
+                  >
+                    <option value="">Total de la versión</option>
+                    {scaleOptions.map((option) => (
+                      <option key={option.id} value={String(option.id)}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  {dimensions.isError && (
+                    <p className="text-xs text-status-warning-fg">
+                      No se pudieron cargar las escalas de la versión.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor={minAgeId} className="text-sm font-medium text-foreground">
+                    Edad mínima
+                  </Label>
+                  <Input
+                    id={minAgeId}
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={MAX_AGE_CRITERION}
+                    step={1}
+                    value={activeBaremo.minAge ?? ""}
+                    disabled={!editable}
+                    aria-invalid={minAgeOutOfRange || ageRangeInvalid || undefined}
+                    placeholder="Sin mínimo"
+                    onChange={(event) => updateBaremo({ minAge: parseAgeInput(event.target.value) })}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor={maxAgeId} className="text-sm font-medium text-foreground">
+                    Edad máxima
+                  </Label>
+                  <Input
+                    id={maxAgeId}
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={MAX_AGE_CRITERION}
+                    step={1}
+                    value={activeBaremo.maxAge ?? ""}
+                    disabled={!editable}
+                    aria-invalid={maxAgeOutOfRange || ageRangeInvalid || undefined}
+                    placeholder="Sin máximo"
+                    onChange={(event) => updateBaremo({ maxAge: parseAgeInput(event.target.value) })}
+                  />
+                </div>
+
+                <div className="hidden md:block" aria-hidden="true" />
+
+                <div className="space-y-1.5">
+                  <Label htmlFor={sexId} className="text-sm font-medium text-foreground">
+                    Sexo
+                  </Label>
+                  <select
+                    id={sexId}
+                    value={activeBaremo.sexId === null ? "" : String(activeBaremo.sexId)}
+                    disabled={!editable}
+                    onChange={(event) => updateBaremo({ sexId: parseCatalogId(event.target.value) })}
+                    className={NATIVE_SELECT_CLASS}
+                  >
+                    <option value="">Cualquiera</option>
+                    {sexOptions.map((option) => (
+                      <option key={option.id} value={String(option.id)}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor={careerId} className="text-sm font-medium text-foreground">
+                    Carrera
+                  </Label>
+                  <select
+                    id={careerId}
+                    value={activeBaremo.careerId === null ? "" : String(activeBaremo.careerId)}
+                    disabled={!editable}
+                    onChange={(event) =>
+                      updateBaremo({ careerId: parseCatalogId(event.target.value) })
+                    }
+                    className={NATIVE_SELECT_CLASS}
+                  >
+                    <option value="">Cualquiera</option>
+                    {careerOptions.map((option) => (
+                      <option key={option.id} value={String(option.id)}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="hidden md:block" aria-hidden="true" />
+
+                <div className="space-y-1.5">
+                  <Label htmlFor={validFromId} className="text-sm font-medium text-foreground">
+                    Vigente desde
+                  </Label>
+                  <Input
+                    id={validFromId}
+                    type="date"
+                    value={activeBaremo.validFrom ?? ""}
+                    disabled={!editable}
+                    aria-invalid={validityInvalid || undefined}
+                    onChange={(event) => updateBaremo({ validFrom: event.target.value || null })}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor={validToId} className="text-sm font-medium text-foreground">
+                    Vigente hasta
+                  </Label>
+                  <Input
+                    id={validToId}
+                    type="date"
+                    value={activeBaremo.validTo ?? ""}
+                    disabled={!editable}
+                    aria-invalid={validityInvalid || undefined}
+                    onChange={(event) => updateBaremo({ validTo: event.target.value || null })}
+                  />
+                </div>
+              </div>
+
+              {(minAgeOutOfRange || maxAgeOutOfRange || ageRangeInvalid || validityInvalid) && (
+                <ul
+                  role="alert"
+                  className="space-y-1 text-xs text-status-danger-fg"
+                  data-slot="baremo-criteria-errors"
+                >
+                  {(minAgeOutOfRange || maxAgeOutOfRange) && (
+                    <li className="flex items-center gap-1">
+                      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span>Las edades deben ser números enteros entre 0 y 120.</span>
+                    </li>
+                  )}
+                  {ageRangeInvalid && (
+                    <li className="flex items-center gap-1">
+                      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span>La edad mínima no puede ser mayor que la edad máxima.</span>
+                    </li>
+                  )}
+                  {validityInvalid && (
+                    <li className="flex items-center gap-1">
+                      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span>La fecha de inicio de vigencia no puede ser posterior a la de fin.</span>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </fieldset>
           </div>
 
           <RangeTable
