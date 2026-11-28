@@ -73,6 +73,11 @@ export function ReuseSubtestDialog({ onImport, onClose }: {
             {failed && <Button variant="link" onClick={() => void retry()}>Reintentar carga</Button>}
           </div>
         ))}
+        <p className="text-xs text-muted-foreground" data-testid="reuse-subtest-scope">
+          Se copian los ítems, opciones, imágenes y claves. Las escalas, la matriz opción-escala y los
+          baremos por escala pertenecen a la versión de origen y no se copian: configúralos en esta
+          versión después de guardar.
+        </p>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onClose}>Cancelar</Button>

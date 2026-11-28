@@ -86,6 +86,8 @@ export interface DocumentOption {
   order: number;
   ordinalValue: number | null;
   images: DocumentImage[];
+  /** La opción existe en la base pero está INACTIVA: no cuenta para claves ni matriz. */
+  persistedInactive?: boolean;
 }
 
 export interface DocumentItem {

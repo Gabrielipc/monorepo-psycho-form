@@ -673,4 +673,31 @@ describe("validateVersionDocument", () => {
       expect(bad.saveErrors.map((e) => e.code)).toContain("BAREMO_INVALID_DATE");
     });
   });
+
+  describe("opciones inactivas en la base", () => {
+    it("no cuentan como opción correcta ni como código de una clave múltiple", () => {
+      const single = createCleanDocument();
+      const item = single.subtests[0]!.items[0]!;
+      const correct = item.options.find((opt) => opt.id === item.answerKey!.correctOptionId)
+        ?? item.options.find((opt) => opt.draftId === item.answerKey!.correctOptionDraftId)!;
+      correct.persistedInactive = true;
+      expect(validateVersionDocument(single).errors.map((e) => e.code)).toContain("MISSING_CORRECT_OPTION");
+
+      const multi = createCleanDocument();
+      const multiItem = multi.subtests[0]!.items[0]!;
+      multiItem.responseType = "OPCION_MULTIPLE";
+      const [first, second] = multiItem.options;
+      second!.persistedInactive = true;
+      multiItem.answerKey = {
+        ...multiItem.answerKey!,
+        correctOptionDraftId: null,
+        correctOptionId: null,
+        expectedText: `${first!.code},${second!.code}`,
+      };
+      const problem = validateVersionDocument(multi).errors.find(
+        (e) => e.code === "ANSWER_KEY_UNKNOWN_OPTION_CODE",
+      );
+      expect(problem?.message).toContain(second!.code);
+    });
+  });
 });

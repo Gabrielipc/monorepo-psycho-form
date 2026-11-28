@@ -418,6 +418,7 @@ export async function loadVersionDocument(
         text: tplOpt.text ?? "",
         order: tplOpt.order,
         ordinalValue: tplOpt.ordinalValue,
+        ...(tplOpt.status === "INACTIVO" ? { persistedInactive: true } : {}),
         images: tplOpt.images.map((img, idx) => mapTemplateImage(img, idx)),
       }));
 

@@ -140,8 +140,11 @@ export function useReplaceOptionScores(ruleId: number | null) {
       }
       return replaceOptionScores(ruleId, payload);
     },
-    onSuccess: (_data, _vars, context) => {
+    onSuccess: (data, _vars, context) => {
       if (!isScopeCurrent(context) || ruleId === null) return;
+      // El PUT devuelve el conjunto completo: se escribe en caché antes de habilitar otra
+      // edición, para que un segundo guardado no parta de filas viejas y borre las nuevas.
+      qc.setQueryData(instrumentKeys.optionScores(ruleId), data);
       void qc.invalidateQueries({ queryKey: instrumentKeys.optionScores(ruleId) });
     },
   });

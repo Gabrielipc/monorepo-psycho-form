@@ -447,7 +447,7 @@ export function OptionScoreMatrix({
       const savedOptions = [...item.options]
         .filter(
           (opt): opt is DocumentOption & { id: number } =>
-            isActiveDraftNode(opt) && opt.id !== null,
+            isActiveDraftNode(opt) && opt.id !== null && opt.persistedInactive !== true,
         )
         .sort((a, b) => a.order - b.order);
       if (savedOptions.length > 0) {
@@ -635,7 +635,12 @@ export function OptionScoreMatrix({
             <OptionScoreGrid
               key={effectiveRule.id}
               rule={effectiveRule}
-              itemGroups={itemGroups}
+              itemGroups={
+                // Una regla ligada a un ítem solo admite opciones de ese ítem (el backend rechaza el resto).
+                effectiveRule.itemId === null
+                  ? itemGroups
+                  : itemGroups.filter((group) => group.item.id === effectiveRule.itemId)
+              }
               dimensions={activeDimensions}
               isLocked={isLocked}
             />

@@ -331,4 +331,65 @@ describe("OptionScoreMatrix (F4)", () => {
       ],
     });
   });
+
+  it("un segundo guardado parte de las filas devueltas por el PUT aunque la recarga siga pendiente", async () => {
+    let getCalls = 0;
+    const putBodies: Array<{ rows: Array<Record<string, unknown>> }> = [];
+    server.use(
+      http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok([ACTIVE_DIM_1]))),
+      http.get(`${API}/subtests/20/scoring-rules`, () => HttpResponse.json(ok([MATRIX_RULE]))),
+      http.get(`${API}/scoring-rules/88/option-scores`, async () => {
+        getCalls += 1;
+        // La recarga posterior al PUT no termina nunca: simula una red lenta.
+        if (getCalls > 1) await new Promise(() => {});
+        return HttpResponse.json(ok([]));
+      }),
+      http.put(`${API}/scoring-rules/88/option-scores`, async ({ request }) => {
+        const body = (await request.json()) as { rows: Array<Record<string, unknown>> };
+        putBodies.push(body);
+        return HttpResponse.json(
+          ok(body.rows.map((r, idx) => ({
+            id: 700 + idx, reglaCalificacionId: 88, opcionId: r.optionId,
+            dimensionResultadoId: r.dimensionId, puntaje: r.score, peso: r.weight ?? 1, activa: r.active ?? true,
+          }))),
+        );
+      }),
+    );
+
+    const doc = createCleanDocument();
+    renderWithQuery(
+      <OptionScoreMatrix document={doc} subtest={doc.subtests[0]!} readOnly={false} canConfigureScoring />,
+    );
+
+    fireEvent.change(await screen.findByLabelText("Puntaje IT-1 opción A escala EXT"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar matriz" }));
+    await waitFor(() => expect(putBodies).toHaveLength(1));
+    await screen.findByText("Matriz guardada correctamente.");
+
+    fireEvent.change(screen.getByLabelText("Puntaje IT-1 opción B escala EXT"), { target: { value: "2" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Guardar matriz" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Guardar matriz" }));
+    await waitFor(() => expect(putBodies).toHaveLength(2));
+
+    const second = putBodies[1]!.rows.map((r) => [r.optionId, r.score]);
+    expect(second).toEqual(expect.arrayContaining([[40, 1], [41, 2]]));
+  });
+
+  it("una regla ligada a un ítem solo muestra las opciones de ese ítem", async () => {
+    server.use(
+      http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok([ACTIVE_DIM_1]))),
+      http.get(`${API}/subtests/20/scoring-rules`, () =>
+        HttpResponse.json(ok([{ ...MATRIX_RULE, itemId: 31 }])),
+      ),
+      http.get(`${API}/scoring-rules/88/option-scores`, () => HttpResponse.json(ok([]))),
+    );
+
+    const doc = createCleanDocument();
+    renderWithQuery(
+      <OptionScoreMatrix document={doc} subtest={doc.subtests[0]!} readOnly={false} canConfigureScoring />,
+    );
+
+    await waitFor(() => expect(screen.queryByText(/Cargando/)).not.toBeInTheDocument());
+    expect(screen.queryByLabelText("Puntaje IT-1 opción A escala EXT")).not.toBeInTheDocument();
+  });
 });

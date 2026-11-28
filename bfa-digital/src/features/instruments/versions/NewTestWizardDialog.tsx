@@ -91,8 +91,10 @@ export function NewTestWizardDialog({ existingTests = [], onClose }: NewTestWiza
 
   const defaultStrategy = useMemo(
     () =>
-      strategies.data?.find((entry) => entry.active && entry.strategyType === "CLAVE_SIMPLE") ??
-      strategies.data?.find((entry) => entry.active) ??
+      strategies.data?.find(
+        (entry) => entry.active && entry.implemented && entry.strategyType === "CLAVE_SIMPLE",
+      ) ??
+      strategies.data?.find((entry) => entry.active && entry.implemented) ??
       null,
     [strategies.data],
   );
@@ -422,8 +424,9 @@ export function NewTestWizardDialog({ existingTests = [], onClose }: NewTestWiza
                         {strategies.isLoading ? "Cargando..." : "Seleccionar más tarde"}
                       </option>
                       {(strategies.data ?? []).map((entry) => (
-                        <option key={entry.id} value={String(entry.id)}>
+                        <option key={entry.id} value={String(entry.id)} disabled={!entry.implemented}>
                           {entry.name} ({entry.code})
+                          {entry.implemented ? "" : " — sin implementación"}
                         </option>
                       ))}
                     </select>

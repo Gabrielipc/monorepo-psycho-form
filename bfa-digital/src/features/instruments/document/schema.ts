@@ -336,6 +336,9 @@ export function validateVersionDocument(
       }
 
       const activeOptions = item.options.filter(isActiveDraftNode);
+      // Las opciones INACTIVAS en la base no pueden formar parte de una clave (el backend
+      // rechaza la aprobación con 409), aunque el borrador las conserve.
+      const keyableOptions = activeOptions.filter((opt) => opt.persistedInactive !== true);
       validateUniqueCodesAndOrders(
         activeOptions.map((opt) => ({
           item: opt,
@@ -385,9 +388,9 @@ export function validateVersionDocument(
       const hasValidCorrectOption =
         activeKey !== null &&
         (activeKey.correctOptionDraftId !== null
-          ? activeOptions.some((opt) => opt.draftId === activeKey.correctOptionDraftId)
+          ? keyableOptions.some((opt) => opt.draftId === activeKey.correctOptionDraftId)
           : activeKey.correctOptionId !== null &&
-            activeOptions.some((opt) => opt.id === activeKey.correctOptionId));
+            keyableOptions.some((opt) => opt.id === activeKey.correctOptionId));
       const hasExpectedText =
         activeKey !== null &&
         activeKey.expectedText !== null &&
@@ -482,7 +485,7 @@ export function validateVersionDocument(
       ) {
         const expectedCodes = parseExpectedCodes(activeKey.expectedText);
         if (expectedCodes.length > 0) {
-          const activeCodes = new Set(activeOptions.map((opt) => normalizeOptionCode(opt.code)));
+          const activeCodes = new Set(keyableOptions.map((opt) => normalizeOptionCode(opt.code)));
           const unknown = expectedCodes.filter((code) => !activeCodes.has(code));
           if (unknown.length > 0) {
             pushProblem(problems, {

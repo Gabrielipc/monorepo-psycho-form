@@ -387,6 +387,21 @@ export function DimensionsPanel({
     setErrorMessage(null);
     setFeedbackMessage(null);
 
+    // Un baremo del borrador (aún sin guardar) puede apuntar a la escala: el backend no lo ve
+    // y permitiría el DELETE, y el siguiente guardado fallaría. Se pide reasignarlo antes.
+    const referencingBaremos = document.baremos.filter(
+      (baremo) => isActiveDraftNode(baremo) && baremo.dimensionId === target.id,
+    );
+    if (referencingBaremos.length > 0) {
+      setConfirmDeleteTarget(null);
+      setErrorMessage(
+        `No se puede eliminar la escala "${target.name}": la usan los baremos ${referencingBaremos
+          .map((baremo) => baremo.code || baremo.name || "(sin código)")
+          .join(", ")}. Reasígnalos o desactiva la escala.`,
+      );
+      return;
+    }
+
     try {
       await deleteMutation.mutateAsync(target.id);
       if (formState?.editing?.id === target.id) {

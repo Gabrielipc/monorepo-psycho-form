@@ -196,6 +196,31 @@ describe("DimensionsPanel (F3)", () => {
     expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
   });
 
+  it("no elimina una escala que usa un baremo del borrador y lo nombra", async () => {
+    let deleteCalled = false;
+    server.use(
+      http.get(`${API}/test-versions/10/dimensions`, () =>
+        HttpResponse.json(ok([makeWireDimension({ id: 201, codigoDimension: "ESC-BAR", nombreDimension: "Con baremo" })])),
+      ),
+      http.delete(`${API}/dimensions/201`, () => {
+        deleteCalled = true;
+        return HttpResponse.json(ok(null));
+      }),
+    );
+    const doc = createCleanDocument();
+    doc.baremos[0] = { ...doc.baremos[0]!, id: null, status: "CREATED", code: "BAR-ESC", dimensionId: 201 };
+
+    renderWithQuery(<DimensionsPanel document={doc} readOnly={false} canConfigureScoring />);
+
+    expect(await screen.findByText("ESC-BAR")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar escala ESC-BAR" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Eliminar escala" }));
+
+    expect(await screen.findByText(/la usan los baremos BAR-ESC/)).toBeInTheDocument();
+    expect(deleteCalled).toBe(false);
+  });
+
   it("si DELETE responde 409 muestra el mensaje y desactiva la escala con PATCH {active:false}", async () => {
     const store: WireDimension[] = [
       makeWireDimension({ id: 201, codigoDimension: "ESC-USO", nombreDimension: "En uso" }),

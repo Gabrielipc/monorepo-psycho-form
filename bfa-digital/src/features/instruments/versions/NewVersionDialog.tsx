@@ -110,7 +110,9 @@ export function NewVersionDialog({ testId, source, versions, onClose, onCreated 
   const clone = useCloneVersion(testId);
   const submitting = useRef(false);
   const duplicate = versions.some((version) => version.number.trim().toUpperCase() === number.trim().toUpperCase());
-  const defaultStrategy = strategies.data?.find((strategy) => strategy.active && strategy.strategyType === "CLAVE_SIMPLE");
+  const defaultStrategy = strategies.data?.find(
+    (strategy) => strategy.active && strategy.implemented && strategy.strategyType === "CLAVE_SIMPLE",
+  );
   const resolvedBlankStrategyId = strategyTouched ? selectedStrategyId : (selectedStrategyId ?? defaultStrategy?.id ?? null);
   const targetStrategyId = source ? (source.strategyId ?? defaultStrategy?.id ?? null) : resolvedBlankStrategyId;
   const parsedTimeLimit = timeLimitSeconds.trim() === "" ? null : Number.parseInt(timeLimitSeconds.trim(), 10);
@@ -289,8 +291,9 @@ export function NewVersionDialog({ testId, source, versions, onClose, onCreated 
                   {strategies.isLoading ? "Cargando estrategias..." : "Seleccionar más tarde"}
                 </option>
                 {(strategies.data ?? []).map((strategy) => (
-                  <option key={strategy.id} value={String(strategy.id)}>
+                  <option key={strategy.id} value={String(strategy.id)} disabled={!strategy.implemented}>
                     {strategy.name} ({strategy.code})
+                    {strategy.implemented ? "" : " — sin implementación"}
                   </option>
                 ))}
               </select>
