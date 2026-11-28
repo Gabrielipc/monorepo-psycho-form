@@ -28,6 +28,8 @@ export const instrumentKeys = {
   subtestCloneTemplate: (subtestId: number) =>
     [...instrumentKeys.all, "subtest-clone-template", subtestId] as const,
   baremos: (versionId: number) => [...instrumentKeys.all, "baremos", versionId] as const,
+  dimensions: (versionId: number) => [...instrumentKeys.all, "dimensions", versionId] as const,
+  optionScores: (ruleId: number) => [...instrumentKeys.all, "option-scores", ruleId] as const,
   staffImage: (resourceId: number) => [...instrumentKeys.all, "staff-image", resourceId] as const,
 };
 

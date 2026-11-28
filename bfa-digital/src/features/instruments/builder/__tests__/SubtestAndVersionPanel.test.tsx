@@ -18,6 +18,7 @@ const STRATEGIES: ScoringStrategy[] = [
     requiresManualReview: false,
     allowsBaremo: true,
     createdAt: "2026-01-01T00:00:00.000Z",
+    implemented: true,
   },
   {
     id: 2,
@@ -29,6 +30,7 @@ const STRATEGIES: ScoringStrategy[] = [
     requiresManualReview: false,
     allowsBaremo: true,
     createdAt: "2026-01-01T00:00:00.000Z",
+    implemented: true,
   },
 ];
 

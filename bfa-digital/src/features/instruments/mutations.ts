@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   approveVersion,
+  returnVersionToDraft,
   createTest,
   createVersion,
   publishVersion,
@@ -110,6 +111,26 @@ export function useApproveVersion(versionId: number, testId?: number) {
     mutationFn: (_vars: void, ctx) => {
       scoped.guard(ctx);
       return approveVersion(versionId);
+    },
+    onSuccess: (_data, _vars, context) => {
+      if (!isScopeCurrent(context)) return;
+      void qc.invalidateQueries({ queryKey: instrumentKeys.versionDocument(versionId) });
+      void qc.invalidateQueries({
+        queryKey: testId
+          ? instrumentKeys.versions(testId)
+          : ([...instrumentKeys.all, "versions"] as const),
+      });
+    },
+  });
+}
+
+export function useReturnVersionToDraft(versionId: number, testId?: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    onMutate: scoped.onMutate,
+    mutationFn: (_vars: void, ctx) => {
+      scoped.guard(ctx);
+      return returnVersionToDraft(versionId);
     },
     onSuccess: (_data, _vars, context) => {
       if (!isScopeCurrent(context)) return;

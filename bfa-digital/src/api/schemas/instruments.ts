@@ -478,6 +478,9 @@ export const ScoringStrategyWireSchema = z
     requiereRevisionManual: z.boolean(),
     permiteBaremo: z.boolean(),
     fechaCreacion: serverDateTime,
+    // ScoringStrategyDTO.implemented: si el backend registra una implementación.
+    // Un backend anterior no lo envía; se asume implementada para no bloquear.
+    implemented: z.boolean().optional(),
   })
   .loose()
   .transform((wire) => ({
@@ -490,6 +493,7 @@ export const ScoringStrategyWireSchema = z
     requiresManualReview: wire.requiereRevisionManual,
     allowsBaremo: wire.permiteBaremo,
     createdAt: wire.fechaCreacion,
+    implemented: wire.implemented ?? true,
   }));
 export type ScoringStrategy = z.output<typeof ScoringStrategyWireSchema>;
 export const ScoringStrategyListWireSchema = z.array(ScoringStrategyWireSchema);
@@ -640,6 +644,62 @@ export const BaremoRangeWireSchema = z
 export type BaremoRange = z.output<typeof BaremoRangeWireSchema>;
 export const BaremoRangeListWireSchema = z.array(BaremoRangeWireSchema);
 
+/** DimensionDTO.java: dimensión de resultado (escala) de una versión. */
+export const DimensionWireSchema = z
+  .object({
+    id: z.number().int(),
+    versionTestId: z.number().int().nullish(),
+    subtestId: z.number().int().nullish(),
+    codigoDimension: z.string(),
+    nombreDimension: z.string(),
+    descripcion: z.string().nullish(),
+    ordenPresentacion: z.number().int().nullish(),
+    puntajeMinimo: z.number().nullish(),
+    puntajeMaximo: z.number().nullish(),
+    activa: z.boolean().nullish(),
+    creadoEn: serverDateTime.nullish(),
+  })
+  .loose()
+  .transform((wire) => ({
+    id: wire.id,
+    versionId: wire.versionTestId ?? null,
+    subtestId: wire.subtestId ?? null,
+    code: wire.codigoDimension,
+    name: wire.nombreDimension,
+    description: wire.descripcion ?? null,
+    order: wire.ordenPresentacion ?? 0,
+    minScore: wire.puntajeMinimo ?? null,
+    maxScore: wire.puntajeMaximo ?? null,
+    active: wire.activa ?? true,
+    createdAt: wire.creadoEn ?? null,
+  }));
+export type Dimension = z.output<typeof DimensionWireSchema>;
+export const DimensionListWireSchema = z.array(DimensionWireSchema);
+
+/** OptionScoreDTO.java: fila de la matriz opción-dimensión de una regla. */
+export const OptionScoreWireSchema = z
+  .object({
+    id: z.number().int(),
+    reglaCalificacionId: z.number().int().nullish(),
+    opcionId: z.number().int(),
+    dimensionResultadoId: z.number().int(),
+    puntaje: z.number(),
+    peso: z.number().nullish(),
+    activa: z.boolean().nullish(),
+  })
+  .loose()
+  .transform((wire) => ({
+    id: wire.id,
+    ruleId: wire.reglaCalificacionId ?? null,
+    optionId: wire.opcionId,
+    dimensionId: wire.dimensionResultadoId,
+    score: wire.puntaje,
+    weight: wire.peso ?? 1,
+    active: wire.activa ?? true,
+  }));
+export type OptionScore = z.output<typeof OptionScoreWireSchema>;
+export const OptionScoreListWireSchema = z.array(OptionScoreWireSchema);
+
 // ---------------------------------------------------------------------------
 // Request schemas individuales (DTOs de entrada Java)
 // ---------------------------------------------------------------------------
@@ -725,6 +785,17 @@ export const BaremoRequestSchema = z.object({
   name: z.string().trim().min(1),
   description: z.string().nullish(),
   normativeGroup: z.string().nullish(),
+  // Criterios normativos (BaremoRequest.java). En PATCH, null/omitido conserva el valor
+  // actual; para quitarlos todos se envía clearNormativeCriteria: true.
+  minAge: z.number().int().min(0).max(120).nullish(),
+  maxAge: z.number().int().min(0).max(120).nullish(),
+  sexId: z.number().int().positive().nullish(),
+  careerId: z.number().int().positive().nullish(),
+  /** Fecha ISO `YYYY-MM-DD` (LocalDate). */
+  validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  /** Fecha ISO `YYYY-MM-DD` (LocalDate). */
+  validTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  clearNormativeCriteria: z.boolean().nullish(),
 });
 export type BaremoPayload = z.output<typeof BaremoRequestSchema>;
 
@@ -738,6 +809,51 @@ export const BaremoRangeRequestSchema = z.object({
   order: z.number().int(),
 });
 export type BaremoRangePayload = z.output<typeof BaremoRangeRequestSchema>;
+
+/** DimensionRequest.java (alta). */
+export const DimensionRequestSchema = z.object({
+  code: z.string().trim().min(1).max(60),
+  name: z.string().trim().min(1).max(150),
+  description: z.string().nullish(),
+  subtestId: z.number().int().positive().nullish(),
+  order: z.number().int(),
+  minScore: z.number().nullish(),
+  maxScore: z.number().nullish(),
+  active: z.boolean().nullish(),
+});
+export type DimensionPayload = z.output<typeof DimensionRequestSchema>;
+
+/**
+ * DimensionPatchRequest.java: los campos nulos u omitidos conservan el valor actual.
+ * Nota: por eso no se puede quitar el subtest ni los límites con PATCH.
+ */
+export const DimensionPatchRequestSchema = z.object({
+  code: z.string().trim().min(1).max(60).nullish(),
+  name: z.string().trim().min(1).max(150).nullish(),
+  description: z.string().nullish(),
+  subtestId: z.number().int().positive().nullish(),
+  order: z.number().int().nullish(),
+  minScore: z.number().nullish(),
+  maxScore: z.number().nullish(),
+  active: z.boolean().nullish(),
+});
+export type DimensionPatchPayload = z.output<typeof DimensionPatchRequestSchema>;
+
+/** OptionScoreRowRequest.java: `weight` omitido = 1, `active` omitido = true. */
+export const OptionScoreRowRequestSchema = z.object({
+  optionId: z.number().int().positive(),
+  dimensionId: z.number().int().positive(),
+  score: z.number().min(0),
+  weight: z.number().positive().nullish(),
+  active: z.boolean().nullish(),
+});
+export type OptionScoreRowPayload = z.output<typeof OptionScoreRowRequestSchema>;
+
+/** OptionScoresRequest.java: reemplaza el conjunto completo de la regla. */
+export const OptionScoresRequestSchema = z.object({
+  rows: z.array(OptionScoreRowRequestSchema),
+});
+export type OptionScoresPayload = z.output<typeof OptionScoresRequestSchema>;
 
 // ---------------------------------------------------------------------------
 // VersionConfigurationRequest (POST /test-versions/{id}/configuration)
