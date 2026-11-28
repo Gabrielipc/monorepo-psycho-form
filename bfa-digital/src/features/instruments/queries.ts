@@ -3,6 +3,8 @@ import { staffClient } from "../../api/client";
 import {
   getSubtestCloneTemplate,
   listBaremos,
+  listDimensions,
+  listOptionScores,
   listScoringRules,
   listScoringStrategies,
   listTests,
@@ -98,3 +100,17 @@ export function staffImageQueryOptions(resourceId: number) {
     staleTime: STAFF_IMAGE_STALE_TIME_MS,
   });
 }
+
+/** Escalas (dimensiones de resultado) de la versión. Compartida por el panel de escalas y los baremos. */
+export const dimensionsQuery = (versionId: number) =>
+  queryOptions({
+    queryKey: instrumentKeys.dimensions(versionId),
+    queryFn: () => listDimensions(versionId),
+  });
+
+/** Matriz opción-dimensión de una regla de calificación. */
+export const optionScoresQuery = (ruleId: number) =>
+  queryOptions({
+    queryKey: instrumentKeys.optionScores(ruleId),
+    queryFn: () => listOptionScores(ruleId),
+  });
