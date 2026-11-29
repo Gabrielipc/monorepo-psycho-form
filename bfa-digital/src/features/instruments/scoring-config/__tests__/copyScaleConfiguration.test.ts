@@ -3,8 +3,6 @@ import { http, HttpResponse } from "msw";
 
 import { useStaffAuth } from "../../../../store/staffAuth";
 import { server } from "../../../../test/msw/server";
-import { createCleanDocument } from "../../document/__tests__/fixtures";
-import type { DocumentSubtest } from "../../document/types";
 import { copySubtestScaleConfiguration } from "../copyScaleConfiguration";
 
 const API = "http://localhost:8080";
@@ -106,114 +104,84 @@ function rangeWire(id: number, baremoId: number, orden: number, min: number, max
   };
 }
 
-function optionTemplate(sourceOptionId: number, code: string, order: number) {
-  return {
-    sourceOptionId,
-    code,
-    text: `Opción ${code}`,
-    order,
-    ordinalValue: null,
-    estado: "ACTIVO",
-    images: [],
-  };
-}
-
-function itemTemplate(sourceItemId: number, code: string, options: ReturnType<typeof optionTemplate>[]) {
-  return {
-    sourceItemId,
-    code,
-    itemType: "SOLO_TEXTO",
-    responseType: "OPCION_UNICA",
-    prompt: "Enunciado",
-    instruction: null,
-    order: sourceItemId,
-    baseScore: 1,
-    timeLimitSeconds: null,
-    required: true,
-    confidential: true,
-    estado: "ACTIVO",
-    images: [],
-    options,
-    answerKey: null,
-  };
-}
-
-const SOURCE_TEMPLATE = {
-  sourceSubtestId: SOURCE_SUBTEST,
-  code: "MEM",
-  name: "Memoria",
-  description: null,
-  instructions: null,
-  order: 1,
-  timeLimitSeconds: null,
-  randomizeItems: false,
-  randomizeOptions: false,
-  required: true,
-  strategyId: null,
-  estado: "ACTIVO",
-  items: [
-    itemTemplate(301, "IT-1", [optionTemplate(401, "A", 1), optionTemplate(402, "B", 2)]),
-    itemTemplate(302, "IT-2", [optionTemplate(403, "A", 1), optionTemplate(404, "B", 2)]),
-  ],
-};
+const SOURCE_ROW_SCORES = [
+  scoreWire(1, 401, 101, 2),
+  scoreWire(2, 402, 102, 1, 2, false),
+  scoreWire(3, 404, 101, 3),
+];
 
 /**
- * Subtest destino ya guardado: IT-1 tiene A=40 y B=41; IT-2 solo tiene A=42 (la opción B del
- * origen no existe en el destino).
+ * Mapeo por identidad: IT-1 (301→30) con A (401→40) y B (402→41); IT-2 (302→31) con A (403→42);
+ * la opción 404 (IT-2/B) la eliminó el usuario del borrador.
  */
-function makeTargetSubtest(): DocumentSubtest {
-  const base = createCleanDocument().subtests[0]!;
-  const item1 = base.items[0]!;
-  return {
-    ...base,
-    id: TARGET_SUBTEST,
-    items: [
-      item1,
-      {
-        ...item1,
-        id: 31,
-        draftId: "item-31",
-        code: "IT-2",
-        answerKey: null,
-        images: [],
-        options: [{ ...item1.options[0]!, id: 42, draftId: "opt-42", code: "A" }],
-      },
-    ],
-  };
-}
+const baseItemMap = () => [
+  { sourceItemId: 301, targetItemId: 30 as number | null, removed: false },
+  { sourceItemId: 302, targetItemId: 31 as number | null, removed: false },
+];
+const baseOptionMap = () => [
+  { sourceOptionId: 401, targetOptionId: 40 as number | null, removed: false },
+  { sourceOptionId: 402, targetOptionId: 41 as number | null, removed: false },
+  { sourceOptionId: 403, targetOptionId: 42 as number | null, removed: false },
+  { sourceOptionId: 404, targetOptionId: null as number | null, removed: true },
+];
 
-interface Recorder {
+type RuleWire = ReturnType<typeof ruleWire>;
+type DimensionWire = ReturnType<typeof dimensionWire>;
+type BaremoWire = ReturnType<typeof baremoWire>;
+type RangeWire = ReturnType<typeof rangeWire>;
+
+/** Backend simulado con estado: las escrituras se ven en las lecturas siguientes (reintentos). */
+interface FakeBackend {
   calls: string[];
-  createdDimensions: Array<Record<string, unknown>>;
-  createdRules: Array<Record<string, unknown>>;
-  replacedRows: Array<Record<string, unknown>>;
-  createdBaremos: Array<Record<string, unknown>>;
-  createdRanges: Array<{ baremoId: string; body: Record<string, unknown> }>;
+  dimensions: DimensionWire[];
+  rules: RuleWire[];
+  rowsByRule: Map<number, Array<ReturnType<typeof scoreWire>>>;
+  baremos: BaremoWire[];
+  rangesByBaremo: Map<number, RangeWire[]>;
+  createdDimensionBodies: Array<Record<string, unknown>>;
+  createdRuleBodies: Array<Record<string, unknown>>;
+  putBodies: Array<{ ruleId: number; rows: Array<Record<string, unknown>> }>;
+  createdBaremoBodies: Array<Record<string, unknown>>;
+  createdRangeBodies: Array<Record<string, unknown>>;
+  /** Etiquetas de llamadas que fallan con error de red la próxima vez (p. ej. "PUT rows"). */
+  failNext: string[];
+  /** Falla la n-ésima llamada de creación de rango (1-based, contador global). */
+  failRangeCall: number | null;
 }
 
-interface ServerOptions {
-  targetRules?: Array<ReturnType<typeof ruleWire>>;
-  targetBaremos?: Array<ReturnType<typeof baremoWire>>;
-}
-
-function installServer(options: ServerOptions = {}): Recorder {
-  const rec: Recorder = {
+function installServer(initial: Partial<Pick<FakeBackend, "dimensions" | "rules" | "baremos">> = {}): FakeBackend {
+  const backend: FakeBackend = {
     calls: [],
-    createdDimensions: [],
-    createdRules: [],
-    replacedRows: [],
-    createdBaremos: [],
-    createdRanges: [],
+    dimensions: initial.dimensions ?? [
+      dimensionWire({ id: 900, versionTestId: TARGET_VERSION, codigoDimension: "NEU", ordenPresentacion: 7 }),
+    ],
+    rules: initial.rules ?? [],
+    rowsByRule: new Map(),
+    baremos: initial.baremos ?? [
+      baremoWire({ id: 950, versionTestId: TARGET_VERSION, codigoBaremo: "dup", dimensionResultadoId: 900 }),
+    ],
+    rangesByBaremo: new Map(),
+    createdDimensionBodies: [],
+    createdRuleBodies: [],
+    putBodies: [],
+    createdBaremoBodies: [],
+    createdRangeBodies: [],
+    failNext: [],
+    failRangeCall: null,
   };
-  const track = (label: string) => rec.calls.push(label);
+  let rangeCalls = 0;
+  const track = (label: string) => backend.calls.push(label);
+  const shouldFail = (label: string) => {
+    const index = backend.failNext.indexOf(label);
+    if (index < 0) return false;
+    backend.failNext.splice(index, 1);
+    return true;
+  };
 
   const sourceDimensions = [
     dimensionWire({ id: 101, codigoDimension: "EXT", subtestId: SOURCE_SUBTEST, ordenPresentacion: 1, puntajeMinimo: 0, puntajeMaximo: 40 }),
     dimensionWire({ id: 102, codigoDimension: "neu ", ordenPresentacion: 2 }),
     dimensionWire({ id: 103, codigoDimension: "AJENA", subtestId: 999, ordenPresentacion: 3 }),
-  ];
-  const targetDimensions = [
-    dimensionWire({ id: 900, versionTestId: TARGET_VERSION, codigoDimension: "NEU", ordenPresentacion: 7 }),
   ];
   const sourceBaremos = [
     baremoWire({
@@ -233,95 +201,119 @@ function installServer(options: ServerOptions = {}): Recorder {
     baremoWire({ id: 72, codigoBaremo: "DUP", dimensionResultadoId: 102 }),
     baremoWire({ id: 73, codigoBaremo: "AJENO", dimensionResultadoId: 103 }),
   ];
-  const targetBaremos = options.targetBaremos ?? [
-    baremoWire({ id: 950, versionTestId: TARGET_VERSION, codigoBaremo: "dup" }),
-  ];
 
   server.use(
-    http.get(`${API}/subtests/${SOURCE_SUBTEST}/scoring-rules`, () => {
-      track("GET source rules");
-      return HttpResponse.json(
+    http.get(`${API}/subtests/${SOURCE_SUBTEST}/scoring-rules`, () =>
+      HttpResponse.json(
         ok([
           ruleWire({ id: 88, prioridad: 2, parametros: '{"k":1}', observacion: "Nota" }),
           ruleWire({ id: 89, tipoRegla: "CLAVE_ITEM" }),
           ruleWire({ id: 90, activa: false }),
         ]),
-      );
-    }),
-    http.get(`${API}/scoring-rules/88/option-scores`, () =>
-      HttpResponse.json(
-        ok([
-          scoreWire(1, 401, 101, 2),
-          scoreWire(2, 402, 102, 1, 2, false),
-          scoreWire(3, 404, 101, 3),
-        ]),
       ),
     ),
+    http.get(`${API}/scoring-rules/88/option-scores`, () => HttpResponse.json(ok(SOURCE_ROW_SCORES))),
     http.get(`${API}/test-versions/${SOURCE_VERSION}/dimensions`, () => HttpResponse.json(ok(sourceDimensions))),
-    http.get(`${API}/test-versions/${TARGET_VERSION}/dimensions`, () => HttpResponse.json(ok(targetDimensions))),
+    http.get(`${API}/test-versions/${TARGET_VERSION}/dimensions`, () => HttpResponse.json(ok(backend.dimensions))),
     http.post(`${API}/test-versions/${TARGET_VERSION}/dimensions`, async ({ request }) => {
       track("POST dimension");
       const body = (await request.json()) as Record<string, unknown>;
-      rec.createdDimensions.push(body);
-      return HttpResponse.json(
-        ok(
-          dimensionWire({
-            id: 800 + rec.createdDimensions.length,
-            versionTestId: TARGET_VERSION,
-            codigoDimension: body.code as string,
-            subtestId: body.subtestId ?? null,
-          }),
-        ),
-      );
+      backend.createdDimensionBodies.push(body);
+      const created = dimensionWire({
+        id: 800 + backend.createdDimensionBodies.length,
+        versionTestId: TARGET_VERSION,
+        codigoDimension: body.code as string,
+        subtestId: body.subtestId ?? null,
+      });
+      backend.dimensions.push(created);
+      return HttpResponse.json(ok(created));
     }),
-    http.get(`${API}/subtests/${SOURCE_SUBTEST}/clone-template`, () => HttpResponse.json(ok(SOURCE_TEMPLATE))),
-    http.get(`${API}/subtests/${TARGET_SUBTEST}/scoring-rules`, () => {
-      track("GET target rules");
-      return HttpResponse.json(ok(options.targetRules ?? []));
-    }),
+    http.get(`${API}/subtests/${TARGET_SUBTEST}/scoring-rules`, () => HttpResponse.json(ok(backend.rules))),
     http.post(`${API}/subtests/${TARGET_SUBTEST}/scoring-rules`, async ({ request }) => {
       track("POST rule");
       const body = (await request.json()) as Record<string, unknown>;
-      rec.createdRules.push(body);
-      return HttpResponse.json(ok(ruleWire({ id: 500, versionTestId: TARGET_VERSION, subtestId: TARGET_SUBTEST })));
+      backend.createdRuleBodies.push(body);
+      const created = ruleWire({
+        id: 500 + backend.createdRuleBodies.length - 1,
+        versionTestId: TARGET_VERSION,
+        subtestId: TARGET_SUBTEST,
+        itemId: (body.itemId as number | null) ?? null,
+      });
+      backend.rules.push(created);
+      return HttpResponse.json(ok(created));
     }),
-    http.put(`${API}/scoring-rules/500/option-scores`, async ({ request }) => {
+    http.get(`${API}/scoring-rules/:ruleId/option-scores`, ({ params }) => {
+      const ruleId = Number(params.ruleId);
+      if (ruleId === 88) return HttpResponse.json(ok(SOURCE_ROW_SCORES));
+      return HttpResponse.json(ok(backend.rowsByRule.get(ruleId) ?? []));
+    }),
+    http.put(`${API}/scoring-rules/:ruleId/option-scores`, async ({ request, params }) => {
       track("PUT rows");
+      if (shouldFail("PUT rows")) return HttpResponse.error();
+      const ruleId = Number(params.ruleId);
       const body = (await request.json()) as { rows: Array<Record<string, unknown>> };
-      rec.replacedRows.push(body);
-      return HttpResponse.json(ok(body.rows.map((row, index) => ({ id: index + 1, reglaCalificacionId: 500, opcionId: row.optionId, dimensionResultadoId: row.dimensionId, puntaje: row.score, peso: row.weight ?? 1, activa: row.active ?? true }))));
+      backend.putBodies.push({ ruleId, rows: body.rows });
+      const stored = body.rows.map((row, index) =>
+        scoreWire(index + 1, row.optionId as number, row.dimensionId as number, row.score as number, (row.weight as number | null) ?? 1, (row.active as boolean | undefined) ?? true),
+      );
+      backend.rowsByRule.set(ruleId, stored);
+      return HttpResponse.json(ok(stored));
     }),
     http.get(`${API}/test-versions/${SOURCE_VERSION}/baremos`, () => HttpResponse.json(ok(sourceBaremos))),
-    http.get(`${API}/test-versions/${TARGET_VERSION}/baremos`, () => HttpResponse.json(ok(targetBaremos))),
+    http.get(`${API}/test-versions/${TARGET_VERSION}/baremos`, () => HttpResponse.json(ok(backend.baremos))),
     http.get(`${API}/baremos/70/ranges`, () =>
       // Fuera de orden: la copia debe respetar `orden`.
       HttpResponse.json(ok([rangeWire(2, 70, 2, 11, 20), rangeWire(1, 70, 1, 0, 10)])),
     ),
+    http.get(`${API}/baremos/72/ranges`, () => HttpResponse.json(ok([]))),
+    http.get(`${API}/baremos/:baremoId/ranges`, ({ params }) =>
+      HttpResponse.json(ok(backend.rangesByBaremo.get(Number(params.baremoId)) ?? [])),
+    ),
     http.post(`${API}/baremos`, async ({ request }) => {
       track("POST baremo");
       const body = (await request.json()) as Record<string, unknown>;
-      rec.createdBaremos.push(body);
-      return HttpResponse.json(ok(baremoWire({ id: 960, versionTestId: TARGET_VERSION, codigoBaremo: body.code as string, dimensionResultadoId: body.dimensionId })));
+      backend.createdBaremoBodies.push(body);
+      const created = baremoWire({
+        id: 960 + backend.createdBaremoBodies.length - 1,
+        versionTestId: TARGET_VERSION,
+        codigoBaremo: body.code as string,
+        dimensionResultadoId: body.dimensionId,
+      });
+      backend.baremos.push(created);
+      return HttpResponse.json(ok(created));
     }),
-    http.post(`${API}/baremos/960/ranges`, async ({ request }) => {
+    http.post(`${API}/baremos/:baremoId/ranges`, async ({ request, params }) => {
       track("POST range");
+      rangeCalls += 1;
+      if (backend.failRangeCall === rangeCalls) return HttpResponse.error();
+      const baremoId = Number(params.baremoId);
       const body = (await request.json()) as Record<string, unknown>;
-      rec.createdRanges.push({ baremoId: "960", body });
-      return HttpResponse.json(ok(rangeWire(1000 + rec.createdRanges.length, 960, 1, 0, 1)));
+      backend.createdRangeBodies.push(body);
+      const list = backend.rangesByBaremo.get(baremoId) ?? [];
+      const created = rangeWire(1000 + rangeCalls, baremoId, body.order as number, body.minScore as number, body.maxScore as number);
+      list.push({ ...created, categoria: body.category as string });
+      backend.rangesByBaremo.set(baremoId, list);
+      return HttpResponse.json(ok(created));
     }),
   );
-  return rec;
+  return backend;
 }
 
 const baseInput = () => ({
   sourceVersionId: SOURCE_VERSION,
   sourceSubtestId: SOURCE_SUBTEST,
   targetVersionId: TARGET_VERSION,
-  targetSubtest: makeTargetSubtest(),
+  targetSubtestId: TARGET_SUBTEST,
+  targetSubtestLabel: "Memoria",
+  itemMap: baseItemMap(),
+  optionMap: baseOptionMap(),
   strategyId: 1 as number | null,
   canConfigureScoring: true,
   canConfigureBaremos: true,
 });
+
+const posts = (backend: FakeBackend) =>
+  backend.calls.filter((call) => call.startsWith("POST") || call.startsWith("PUT"));
 
 describe("copySubtestScaleConfiguration", () => {
   beforeEach(() => {
@@ -341,13 +333,13 @@ describe("copySubtestScaleConfiguration", () => {
     useStaffAuth.getState().clear();
   });
 
-  it("copia escalas, regla con matriz mapeada y baremos con criterios y rangos", async () => {
-    const rec = installServer();
+  it("copia escalas, regla con matriz mapeada por identidad y baremos con criterios y rangos", async () => {
+    const backend = installServer();
 
     const result = await copySubtestScaleConfiguration(baseInput());
 
-    // Escala EXT se crea (asociada al subtest destino); NEU (código con espacios y minúsculas) se reutiliza; AJENA no se copia.
-    expect(rec.createdDimensions).toEqual([
+    // EXT se crea asociada al subtest destino; NEU (código con espacios y minúsculas) se reutiliza; AJENA no se copia.
+    expect(backend.createdDimensionBodies).toEqual([
       {
         code: "EXT",
         name: "Escala EXT",
@@ -361,22 +353,15 @@ describe("copySubtestScaleConfiguration", () => {
     ]);
     expect(result.createdDimensions).toBe(1);
 
-    // Solo la regla OPCION_DIMENSION activa, con los mismos priority/parametros/observación.
-    expect(rec.createdRules).toEqual([
-      {
-        strategyId: 1,
-        ruleType: "OPCION_DIMENSION",
-        itemId: null,
-        priority: 2,
-        parametersJson: '{"k":1}',
-        observation: "Nota",
-      },
+    expect(backend.createdRuleBodies).toEqual([
+      { strategyId: 1, ruleType: "OPCION_DIMENSION", itemId: null, priority: 2, parametersJson: '{"k":1}', observation: "Nota" },
     ]);
     expect(result.copiedRules).toBe(1);
 
-    // Opciones por (ítem, opción) y escalas por código; la fila de IT-2/B no tiene destino.
-    expect(rec.replacedRows).toEqual([
+    // Las filas van a las opciones mapeadas por identidad; la fila de la opción eliminada se omite con advertencia.
+    expect(backend.putBodies).toEqual([
       {
+        ruleId: 500,
         rows: [
           { optionId: 40, dimensionId: 801, score: 2, weight: 1, active: true },
           { optionId: 41, dimensionId: 900, score: 1, weight: 2, active: false },
@@ -384,11 +369,9 @@ describe("copySubtestScaleConfiguration", () => {
       },
     ]);
     expect(result.copiedRows).toBe(2);
-    expect(result.warnings.some((w) => w.includes("1 fila(s) omitida(s)") && w.includes("IT-2"))).toBe(true);
+    expect(result.warnings.some((w) => w.includes("1 fila(s) omitida(s)") && w.includes("eliminada del borrador"))).toBe(true);
 
-    // Baremo por escala con criterios normativos y rangos en orden; el total y el de otra escala no se copian;
-    // el que ya existe por código (sin distinguir mayúsculas) se omite con advertencia.
-    expect(rec.createdBaremos).toEqual([
+    expect(backend.createdBaremoBodies).toEqual([
       {
         versionId: TARGET_VERSION,
         dimensionId: 801,
@@ -404,121 +387,319 @@ describe("copySubtestScaleConfiguration", () => {
         validTo: "2026-12-31",
       },
     ]);
-    expect(rec.createdRanges.map((r) => r.body)).toEqual([
+    expect(backend.createdRangeBodies).toEqual([
       { minScore: 0, maxScore: 10, percentile: 10, category: "Cat 1", interpretation: "Interp 1", recommendation: null, order: 1 },
       { minScore: 11, maxScore: 20, percentile: 20, category: "Cat 2", interpretation: "Interp 2", recommendation: null, order: 2 },
     ]);
-    expect(result.copiedBaremos).toBe(1);
-    expect(result.warnings.some((w) => w.includes("DUP") && w.includes("ya existe"))).toBe(true);
+    expect(result).toMatchObject({ copiedBaremos: 1, copiedRanges: 2, errors: [], conflicts: [], complete: true });
   });
 
-  it("es idempotente: si el destino ya tiene una regla OPCION_DIMENSION no copia la matriz", async () => {
-    const rec = installServer({
-      targetRules: [ruleWire({ id: 501, versionTestId: TARGET_VERSION, subtestId: TARGET_SUBTEST })],
+  it("H2: la matriz sigue la identidad de las opciones aunque sus códigos se hayan renombrado (A→C, B→A)", async () => {
+    const backend = installServer();
+    // El usuario renombró A→C y B→A antes de guardar; el mapa de identidad sigue apuntando a los
+    // ids reales de «la que era A» (50) y «la que era B» (51), sin importar el código actual.
+    const optionMap = [
+      { sourceOptionId: 401, targetOptionId: 50, removed: false },
+      { sourceOptionId: 402, targetOptionId: 51, removed: false },
+    ];
+
+    const result = await copySubtestScaleConfiguration({ ...baseInput(), optionMap });
+
+    expect(backend.putBodies[0]!.rows).toEqual([
+      { optionId: 50, dimensionId: 801, score: 2, weight: 1, active: true },
+      { optionId: 51, dimensionId: 900, score: 1, weight: 2, active: false },
+    ]);
+    expect(result.complete).toBe(true);
+  });
+
+  it("idempotencia: ejecutar la copia dos veces no duplica escalas, reglas, filas, baremos ni rangos", async () => {
+    const backend = installServer();
+
+    const first = await copySubtestScaleConfiguration(baseInput());
+    expect(first.complete).toBe(true);
+    const snapshot = () => ({
+      dimensions: backend.dimensions.length,
+      rules: backend.rules.length,
+      rows: [...backend.rowsByRule.values()].map((rows) => rows.length),
+      baremos: backend.baremos.length,
+      ranges: [...backend.rangesByBaremo.values()].map((ranges) => ranges.length),
     });
+    const afterFirst = snapshot();
+    expect(afterFirst).toEqual({ dimensions: 2, rules: 1, rows: [2], baremos: 2, ranges: [2] });
+    backend.calls.length = 0;
 
-    const result = await copySubtestScaleConfiguration(baseInput());
+    const second = await copySubtestScaleConfiguration(baseInput());
 
-    expect(rec.createdRules).toEqual([]);
-    expect(rec.replacedRows).toEqual([]);
-    expect(result.copiedRules).toBe(0);
-    expect(result.copiedRows).toBe(0);
-    expect(result.warnings.some((w) => w.includes("ya tiene una regla OPCION_DIMENSION"))).toBe(true);
-    // Escalas y baremos siguen su curso.
-    expect(result.copiedBaremos).toBe(1);
+    expect(posts(backend)).toEqual([]);
+    expect(snapshot()).toEqual(afterFirst);
+    expect(second).toMatchObject({
+      createdDimensions: 0,
+      copiedRules: 0,
+      copiedRows: 0,
+      copiedBaremos: 0,
+      copiedRanges: 0,
+      errors: [],
+      conflicts: [],
+      complete: true,
+    });
   });
 
-  it("segunda ejecución: reutiliza escalas por código y omite baremos existentes", async () => {
-    const rec = installServer({
-      targetRules: [ruleWire({ id: 501, versionTestId: TARGET_VERSION, subtestId: TARGET_SUBTEST })],
-      targetBaremos: [
-        baremoWire({ id: 950, versionTestId: TARGET_VERSION, codigoBaremo: "DUP" }),
-        baremoWire({ id: 951, versionTestId: TARGET_VERSION, codigoBaremo: "EXT-JOV" }),
+  it("H1: si falla la red tras crear la regla, el reintento reutiliza la regla y completa la matriz", async () => {
+    const backend = installServer();
+    backend.failNext.push("PUT rows");
+
+    const first = await copySubtestScaleConfiguration(baseInput());
+
+    expect(first.complete).toBe(false);
+    expect(first.errors).toHaveLength(1);
+    expect(backend.rules).toHaveLength(1);
+    expect(backend.rowsByRule.get(500) ?? []).toEqual([]);
+
+    const second = await copySubtestScaleConfiguration(baseInput());
+
+    expect(second.complete).toBe(true);
+    expect(backend.rules).toHaveLength(1);
+    expect(second.copiedRules).toBe(0);
+    expect(backend.rowsByRule.get(500)).toHaveLength(2);
+    expect(second.copiedRows).toBe(2);
+  });
+
+  it("H1: si falla tras el primer rango, el reintento reutiliza el baremo y crea solo los rangos que faltan", async () => {
+    const backend = installServer();
+    backend.failRangeCall = 2;
+
+    const first = await copySubtestScaleConfiguration(baseInput());
+
+    expect(first.complete).toBe(false);
+    expect(first.copiedBaremos).toBe(1);
+    expect(first.copiedRanges).toBe(1);
+    expect(backend.rangesByBaremo.get(960)).toHaveLength(1);
+
+    backend.failRangeCall = null;
+    const second = await copySubtestScaleConfiguration(baseInput());
+
+    expect(second.complete).toBe(true);
+    expect(second.copiedBaremos).toBe(0);
+    expect(second.copiedRanges).toBe(1);
+    expect(backend.baremos.filter((baremo) => baremo.codigoBaremo === "EXT-JOV")).toHaveLength(1);
+    const ranges = backend.rangesByBaremo.get(960)!;
+    expect(ranges.map((range) => [range.puntajeMinimo, range.puntajeMaximo])).toEqual([[0, 10], [11, 20]]);
+  });
+
+  it("los rangos existentes se comparan por mínimo, máximo y categoría normalizada (sin distinguir mayúsculas)", async () => {
+    const backend = installServer({
+      baremos: [
+        baremoWire({ id: 950, versionTestId: TARGET_VERSION, codigoBaremo: "dup", dimensionResultadoId: 900 }),
+        baremoWire({ id: 951, versionTestId: TARGET_VERSION, codigoBaremo: "ext-jov", dimensionResultadoId: 801 }),
+      ],
+      dimensions: [
+        dimensionWire({ id: 900, versionTestId: TARGET_VERSION, codigoDimension: "NEU", ordenPresentacion: 7 }),
+        dimensionWire({ id: 801, versionTestId: TARGET_VERSION, codigoDimension: "ext", subtestId: TARGET_SUBTEST, ordenPresentacion: 8 }),
       ],
     });
-    server.use(
-      http.get(`${API}/test-versions/${TARGET_VERSION}/dimensions`, () =>
-        HttpResponse.json(
-          ok([
-            dimensionWire({ id: 900, versionTestId: TARGET_VERSION, codigoDimension: "NEU", ordenPresentacion: 7 }),
-            dimensionWire({ id: 901, versionTestId: TARGET_VERSION, codigoDimension: "ext", ordenPresentacion: 8 }),
-          ]),
-        ),
-      ),
-    );
+    backend.rangesByBaremo.set(951, [{ ...rangeWire(7, 951, 1, 0, 10), categoria: "  CAT 1 " }]);
 
     const result = await copySubtestScaleConfiguration(baseInput());
 
-    expect(rec.calls.filter((call) => call.startsWith("POST"))).toEqual([]);
-    expect(result).toMatchObject({ createdDimensions: 0, copiedRules: 0, copiedRows: 0, copiedBaremos: 0 });
-    expect(result.warnings.length).toBeGreaterThanOrEqual(3);
+    expect(result).toMatchObject({ copiedBaremos: 0, copiedRanges: 1, complete: true });
+    expect(backend.createdRangeBodies).toEqual([
+      expect.objectContaining({ minScore: 11, maxScore: 20, category: "Cat 2" }),
+    ]);
   });
 
-  it("sin CALIFICACION_CONFIGURAR no hace nada y advierte", async () => {
-    const rec = installServer();
-
-    const result = await copySubtestScaleConfiguration({ ...baseInput(), canConfigureScoring: false });
-
-    expect(rec.calls).toEqual([]);
-    expect(result).toMatchObject({ createdDimensions: 0, copiedRules: 0, copiedRows: 0, copiedBaremos: 0 });
-    expect(result.warnings).toHaveLength(1);
-    expect(result.warnings[0]).toContain("CALIFICACION_CONFIGURAR");
-  });
-
-  it("sin BAREMO_CONFIGURAR copia escalas y matriz pero omite baremos con advertencia", async () => {
-    const rec = installServer();
-
-    const result = await copySubtestScaleConfiguration({ ...baseInput(), canConfigureBaremos: false });
-
-    expect(rec.createdBaremos).toEqual([]);
-    expect(result.copiedBaremos).toBe(0);
-    expect(result.copiedRules).toBe(1);
-    expect(result.warnings.some((w) => w.includes("BAREMO_CONFIGURAR"))).toBe(true);
-  });
-
-  it("sin estrategia en la versión destino omite la matriz con advertencia", async () => {
-    const rec = installServer();
-
-    const result = await copySubtestScaleConfiguration({ ...baseInput(), strategyId: null });
-
-    expect(rec.createdRules).toEqual([]);
-    expect(result.copiedRules).toBe(0);
-    expect(result.warnings.some((w) => w.includes("estrategia"))).toBe(true);
-    expect(result.createdDimensions).toBe(1);
-  });
-
-  it("omite la regla de un ítem que no existe en el destino en lugar de volverla global", async () => {
-    const rec = installServer();
-    server.use(
-      http.get(`${API}/subtests/${SOURCE_SUBTEST}/scoring-rules`, () =>
-        HttpResponse.json(ok([ruleWire({ id: 88, itemId: 999 })])),
-      ),
-    );
+  it("H4: una escala homónima inactiva es un conflicto: no se copian sus filas ni baremos y complete=false", async () => {
+    const backend = installServer({
+      dimensions: [
+        dimensionWire({ id: 900, versionTestId: TARGET_VERSION, codigoDimension: "NEU", ordenPresentacion: 7 }),
+        dimensionWire({ id: 901, versionTestId: TARGET_VERSION, codigoDimension: "ext", subtestId: TARGET_SUBTEST, activa: false, ordenPresentacion: 8 }),
+      ],
+    });
 
     const result = await copySubtestScaleConfiguration(baseInput());
 
-    expect(rec.createdRules).toEqual([]);
-    expect(result.copiedRules).toBe(0);
-    expect(result.warnings.some((w) => w.includes("ítem"))).toBe(true);
+    expect(result.complete).toBe(false);
+    expect(result.conflicts).toEqual([
+      "La escala «ext» existe inactiva en esta versión: actívala o cambia su código y reintenta la copia.",
+    ]);
+    // Ninguna fila usa la escala inactiva (901) ni se crea el baremo EXT-JOV.
+    expect(backend.putBodies.flatMap((put) => put.rows).some((row) => row.dimensionId === 901)).toBe(false);
+    expect(backend.putBodies[0]!.rows).toEqual([
+      { optionId: 41, dimensionId: 900, score: 1, weight: 2, active: false },
+    ]);
+    expect(backend.createdBaremoBodies).toEqual([]);
+    expect(backend.createdDimensionBodies).toEqual([]);
   });
 
-  it("no usa opciones inactivas del destino y mapea la regla de ítem por código", async () => {
-    const rec = installServer();
-    const target = makeTargetSubtest();
-    target.items[0]!.options[1] = { ...target.items[0]!.options[1]!, persistedInactive: true };
+  it("H4: una escala homónima asociada a OTRO subtest es un conflicto", async () => {
+    const backend = installServer({
+      dimensions: [
+        dimensionWire({ id: 900, versionTestId: TARGET_VERSION, codigoDimension: "NEU", ordenPresentacion: 7 }),
+        dimensionWire({ id: 901, versionTestId: TARGET_VERSION, codigoDimension: "EXT", subtestId: 999, ordenPresentacion: 8 }),
+      ],
+    });
+
+    const result = await copySubtestScaleConfiguration(baseInput());
+
+    expect(result.complete).toBe(false);
+    expect(result.conflicts).toEqual([
+      "La escala «EXT» de esta versión está asociada a otro subtest: cambia su código o su asociación y reintenta la copia.",
+    ]);
+    expect(backend.putBodies.flatMap((put) => put.rows).some((row) => row.dimensionId === 901)).toBe(false);
+    expect(backend.createdBaremoBodies).toEqual([]);
+  });
+
+  it("una escala homónima activa sin subtest se reutiliza sin modificarla y se advierte", async () => {
+    const backend = installServer({
+      dimensions: [
+        dimensionWire({ id: 900, versionTestId: TARGET_VERSION, codigoDimension: "NEU", ordenPresentacion: 7 }),
+        dimensionWire({ id: 901, versionTestId: TARGET_VERSION, codigoDimension: "EXT", subtestId: null, ordenPresentacion: 8 }),
+      ],
+    });
+
+    const result = await copySubtestScaleConfiguration(baseInput());
+
+    expect(result.complete).toBe(true);
+    expect(result.warnings.some((w) => w.includes("EXT") && w.includes("sin subtest asociado"))).toBe(true);
+    expect(backend.calls).not.toContain("POST dimension");
+    expect(backend.putBodies[0]!.rows[0]).toMatchObject({ optionId: 40, dimensionId: 901 });
+  });
+
+  it("un baremo con el mismo código pero otra escala es un conflicto", async () => {
+    const backend = installServer({
+      baremos: [baremoWire({ id: 950, versionTestId: TARGET_VERSION, codigoBaremo: "EXT-JOV", dimensionResultadoId: 900 })],
+    });
+
+    const result = await copySubtestScaleConfiguration(baseInput());
+
+    expect(result.complete).toBe(false);
+    expect(result.conflicts).toEqual([
+      "El baremo «EXT-JOV» ya existe en esta versión asociado a otra escala: cambia su código y reintenta la copia.",
+    ]);
+    // Solo se crea DUP (no existía); EXT-JOV no se toca ni se le agregan rangos.
+    expect(backend.createdBaremoBodies.map((body) => body.code)).toEqual(["DUP"]);
+    expect(backend.createdRangeBodies).toEqual([]);
+  });
+
+  it("une las filas actuales de la regla de destino con las del origen (gana el origen) sin duplicar", async () => {
+    const backend = installServer({
+      rules: [ruleWire({ id: 501, versionTestId: TARGET_VERSION, subtestId: TARGET_SUBTEST })],
+    });
+    backend.rowsByRule.set(501, [
+      scoreWire(9, 41, 900, 9, 1, true), // se sobrescribe con la del origen (score 1, peso 2, inactiva)
+      scoreWire(10, 42, 900, 5, 1, true), // se conserva
+    ]);
+
+    const result = await copySubtestScaleConfiguration(baseInput());
+
+    expect(backend.rules).toHaveLength(1);
+    expect(result.copiedRules).toBe(0);
+    expect(backend.putBodies).toEqual([
+      {
+        ruleId: 501,
+        rows: [
+          { optionId: 41, dimensionId: 900, score: 1, weight: 2, active: false },
+          { optionId: 42, dimensionId: 900, score: 5, weight: 1, active: true },
+          { optionId: 40, dimensionId: 801, score: 2, weight: 1, active: true },
+        ],
+      },
+    ]);
+    expect(result.complete).toBe(true);
+  });
+
+  it("H2/resumen: una opción sin id guardado aún es un conflicto de reanudación (no se mapea por código)", async () => {
+    const backend = installServer();
+    const optionMap = baseOptionMap();
+    optionMap[1] = { sourceOptionId: 402, targetOptionId: null, removed: false };
+
+    const result = await copySubtestScaleConfiguration({ ...baseInput(), optionMap });
+
+    expect(result.complete).toBe(false);
+    expect(result.conflicts).toEqual([
+      "Guarda de nuevo la versión para completar la copia: 1 fila(s) de la matriz del subtest «Memoria» aún no se asocian a su opción guardada.",
+    ]);
+    // Lo resuelto sí se copia; la fila sin id no se manda a ninguna opción.
+    expect(backend.putBodies[0]!.rows).toEqual([{ optionId: 40, dimensionId: 801, score: 2, weight: 1, active: true }]);
+  });
+
+  it("las reglas de ítem usan el id del ítem mapeado, se reutilizan por alcance y respetan los ítems eliminados", async () => {
+    const backend = installServer();
     server.use(
       http.get(`${API}/subtests/${SOURCE_SUBTEST}/scoring-rules`, () =>
         HttpResponse.json(ok([ruleWire({ id: 88, itemId: 301 })])),
       ),
     );
 
-    const result = await copySubtestScaleConfiguration({ ...baseInput(), targetSubtest: target });
+    await copySubtestScaleConfiguration(baseInput());
+    await copySubtestScaleConfiguration(baseInput());
+    expect(backend.createdRuleBodies).toEqual([expect.objectContaining({ itemId: 30 })]);
+    expect(backend.rules).toHaveLength(1);
 
-    expect(rec.createdRules[0]).toMatchObject({ itemId: 30 });
-    // Solo IT-1/A llega al destino: B está inactiva e IT-2/B no existe.
-    expect(rec.replacedRows).toEqual([
-      { rows: [{ optionId: 40, dimensionId: 801, score: 2, weight: 1, active: true }] },
-    ]);
-    expect(result.copiedRows).toBe(1);
+    // Ítem eliminado del borrador: omisión con advertencia; ítem sin id guardado: conflicto.
+    const removed = await copySubtestScaleConfiguration({
+      ...baseInput(),
+      itemMap: [{ sourceItemId: 301, targetItemId: null, removed: true }],
+    });
+    expect(removed.complete).toBe(true);
+    expect(removed.warnings.some((w) => w.includes("eliminaste ese ítem"))).toBe(true);
+
+    const unresolved = await copySubtestScaleConfiguration({
+      ...baseInput(),
+      itemMap: [{ sourceItemId: 301, targetItemId: null, removed: false }],
+    });
+    expect(unresolved.complete).toBe(false);
+    expect(unresolved.conflicts[0]).toContain("Guarda de nuevo la versión");
+
+    // Una regla de un ítem desconocido en el mapa nunca se vuelve global.
+    const unknown = await copySubtestScaleConfiguration({ ...baseInput(), itemMap: [] });
+    expect(unknown.copiedRules).toBe(0);
+    expect(unknown.warnings.some((w) => w.includes("ítem"))).toBe(true);
+    expect(backend.rules).toHaveLength(1);
+  });
+
+  it("sin CALIFICACION_CONFIGURAR no hace nada, advierte y no deja la copia pendiente", async () => {
+    const backend = installServer();
+
+    const result = await copySubtestScaleConfiguration({ ...baseInput(), canConfigureScoring: false });
+
+    expect(backend.calls).toEqual([]);
+    expect(result).toMatchObject({ createdDimensions: 0, copiedRules: 0, copiedRows: 0, copiedBaremos: 0, complete: true });
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain("CALIFICACION_CONFIGURAR");
+  });
+
+  it("sin BAREMO_CONFIGURAR copia escalas y matriz pero omite baremos con advertencia", async () => {
+    const backend = installServer();
+
+    const result = await copySubtestScaleConfiguration({ ...baseInput(), canConfigureBaremos: false });
+
+    expect(backend.createdBaremoBodies).toEqual([]);
+    expect(result.copiedBaremos).toBe(0);
+    expect(result.copiedRules).toBe(1);
+    expect(result.warnings.some((w) => w.includes("BAREMO_CONFIGURAR"))).toBe(true);
+    expect(result.complete).toBe(true);
+  });
+
+  it("sin estrategia en la versión destino la matriz queda como conflicto accionable y complete=false", async () => {
+    const backend = installServer();
+
+    const result = await copySubtestScaleConfiguration({ ...baseInput(), strategyId: null });
+
+    expect(backend.createdRuleBodies).toEqual([]);
+    expect(result.copiedRules).toBe(0);
+    expect(result.conflicts.some((c) => c.includes("estrategia de calificación"))).toBe(true);
+    expect(result.createdDimensions).toBe(1);
+    expect(result.complete).toBe(false);
+  });
+
+  it("un error de red en cualquier etapa se devuelve como error (complete=false), no como excepción", async () => {
+    installServer();
+    server.use(
+      http.get(`${API}/test-versions/${TARGET_VERSION}/dimensions`, () => HttpResponse.error()),
+    );
+
+    const result = await copySubtestScaleConfiguration(baseInput());
+
+    expect(result.complete).toBe(false);
+    expect(result.errors).toHaveLength(1);
   });
 });

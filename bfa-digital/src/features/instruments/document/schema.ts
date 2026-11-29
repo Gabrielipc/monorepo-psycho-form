@@ -23,6 +23,11 @@ export interface ValidateDocumentOptions {
   hasActiveScoringRules?: boolean;
   /** Estrategia de calificación de la versión; habilita las reglas que dependen de ella. */
   strategy?: ValidateDocumentStrategy | null;
+  /**
+   * Subtests (draftId) con una copia de escalas, matriz y baremos pendiente: mientras exista, no se
+   * puede aprobar. No bloquea el guardado.
+   */
+  pendingScaleCopySubtestDraftIds?: readonly string[];
 }
 
 /** Misma normalización de códigos que usa el backend (ClaveCorrectnessEvaluator.normalizeCode). */
@@ -242,8 +247,19 @@ export function validateVersionDocument(
     problems,
   );
 
+  const pendingScaleCopies = new Set(options?.pendingScaleCopySubtestDraftIds ?? []);
   for (const subtest of activeSubtests) {
     const subtestNode: DocumentNodeRef = { kind: "subtest", subtestDraftId: subtest.draftId };
+
+    if (pendingScaleCopies.has(subtest.draftId)) {
+      pushProblem(problems, {
+        severity: "error",
+        code: "PENDING_SCALE_COPY",
+        message: "Falta completar la copia de escalas, matriz y baremos de este subtest.",
+        node: subtestNode,
+        field: "scaleCopy",
+      });
+    }
 
     if (subtest.name.trim() === "") {
       pushProblem(problems, {
@@ -791,6 +807,7 @@ export function validateVersionDocument(
           "ANSWER_KEY_UNKNOWN_OPTION_CODE",
           "MISSING_EXPECTED_TEXT",
           "MISSING_ANSWER_KEY",
+          "PENDING_SCALE_COPY",
         ]),
       ),
       severity: "error",

@@ -34,6 +34,35 @@ describe("validateVersionDocument", () => {
     expect(rPublished.canPublish).toBe(false);
   });
 
+  it("PENDING_SCALE_COPY impide aprobar y publicar pero no bloquea el guardado", () => {
+    const doc = createCleanDocument();
+    const subtest = doc.subtests[0]!;
+
+    expect(validateVersionDocument(doc, { pendingScaleCopySubtestDraftIds: [] }).canApprove).toBe(true);
+
+    const report = validateVersionDocument(doc, { pendingScaleCopySubtestDraftIds: [subtest.draftId] });
+    const problem = report.errors.find((entry) => entry.code === "PENDING_SCALE_COPY");
+    expect(problem).toMatchObject({
+      message: "Falta completar la copia de escalas, matriz y baremos de este subtest.",
+      node: { kind: "subtest", subtestDraftId: subtest.draftId },
+    });
+    expect(problem?.blocksSave).not.toBe(true);
+    expect(report.canSave).toBe(true);
+    expect(report.canApprove).toBe(false);
+    expect(report.checklist.find((entry) => entry.id === "options-keys")?.passed).toBe(false);
+    expect(report.byNodeKey[nodeKeyOf({ kind: "subtest", subtestDraftId: subtest.draftId })]).toHaveLength(1);
+
+    doc.version.status = "APROBADO";
+    expect(
+      validateVersionDocument(doc, { pendingScaleCopySubtestDraftIds: [subtest.draftId] }).canPublish,
+    ).toBe(false);
+
+    // Un draftId que no es de un subtest activo no genera problemas.
+    expect(
+      validateVersionDocument(createCleanDocument(), { pendingScaleCopySubtestDraftIds: ["sub-otro"] }).errors,
+    ).toEqual([]);
+  });
+
   it("reporta errores bloqueantes de versión, subtests, códigos/órdenes duplicados y tiempos", () => {
     const doc = createCleanDocument();
     doc.version.number = "   ";
