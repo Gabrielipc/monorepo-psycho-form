@@ -158,8 +158,8 @@ El mensaje lista subtest e ítem.
 | F1 | Resuelto | Reglas de clave alineadas con `ClaveSimpleScoringStrategy`. Los códigos de una clave múltiple se validan contra las opciones activas; las opciones inactivas en la base no cuentan. |
 | F2 | Resuelto | `MISSING_ANSWER_KEY` con `CLAVE_SIMPLE`, lista de problemas del 409 en `PublishDialog` y acción "Volver a borrador". |
 | F3 | Resuelto | Nodo "Escalas" en el builder (`scoring-config/DimensionsPanel.tsx`). Edita la API directamente; requiere subtests guardados. No se puede eliminar una escala que use un baremo del borrador. |
-| F4 | Resuelto, salvo reutilizar subtest | Editor de matriz por regla en el panel del subtest (`scoring-config/OptionScoreMatrix.tsx`). Una regla ligada a un ítem solo muestra ese ítem. El clonado de versiones copia escalas, reglas `OPCION_DIMENSION` y matriz. |
-| F5 | Resuelto, salvo reutilizar subtest | Escala, edad, sexo, carrera y vigencia en `BaremoEditor`, validados en `schema.ts`. El clonado de versiones copia los baremos por escala. |
+| F4 | Resuelto | Editor de matriz por regla en el panel del subtest (`scoring-config/OptionScoreMatrix.tsx`). Una regla ligada a un ítem solo muestra ese ítem. El clonado de versiones copia escalas, reglas `OPCION_DIMENSION` y matriz. «Reutilizar subtest» las copia al guardar la versión (`scoring-config/copyScaleConfiguration.ts`). |
+| F5 | Resuelto | Escala, edad, sexo, carrera y vigencia en `BaremoEditor`, validados en `schema.ts`. El clonado de versiones y «Reutilizar subtest» copian los baremos por escala. |
 | F6 | Resuelto | Selector por subtest rotulado como informativo. |
 | F7 | Resuelto | Estrategias sin implementación deshabilitadas en el panel de versión y en los diálogos de creación, más el error `VERSION_STRATEGY_NOT_IMPLEMENTED`. |
 | F8 | Resuelto | Editor JSON de `parametros` por regla (`scoring-config/RuleParametersEditor.tsx`). El valor ordinal ya era editable en `OptionList`. |
@@ -167,6 +167,5 @@ El mensaje lista subtest e ítem.
 
 ### Pendientes conocidos
 
-- **Reutilizar un subtest no copia escalas, matriz ni baremos por escala.** Esos datos pertenecen a la versión de origen y la matriz necesita los IDs de las opciones ya guardadas en el destino. El diálogo lo avisa. Para copiarlos hace falta un paso posterior al guardado que mapee opciones por código y escalas por código.
 - **Claves con conjunto persistido (`clave_respuesta_opcion`).** Ninguna API las escribe (solo el clonado del backend o SQL), pero la plantilla de lectura (`SubtestCloneTemplateDTO.AnswerKeyTemplate`) no expone el conjunto. Si existe una clave así, la UI la ve sin opción correcta y la marca inválida. Se resuelve exponiendo el conjunto en el contrato de lectura (backend) y respetándolo en `schema.ts` y al guardar.
 - **PATCH de escalas.** No se puede quitar el subtest ni los límites de una escala, porque el backend conserva el valor cuando recibe null. La UI indica desactivarla y crear otra.

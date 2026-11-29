@@ -504,8 +504,10 @@ export function OptionScoreMatrix({
         <Alert className="border-status-info-border bg-status-info-bg text-status-info-fg">
           <Info aria-hidden="true" />
           <AlertDescription className="text-xs text-status-info-fg">
-            Con la estrategia <code className="font-mono font-semibold">CLAVE_SIMPLE</code> la
-            matriz opción–escala no se utiliza para calificar.
+            Con la estrategia <code className="font-mono font-semibold">CLAVE_SIMPLE</code>, la clave
+            de respuesta determina el puntaje total. En los ítems automáticos con filas en esta matriz,
+            las opciones seleccionadas aportan a las escalas según la matriz; los demás ítems aportan su
+            puntaje a la escala asociada al subtest.
           </AlertDescription>
         </Alert>
       )}

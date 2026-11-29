@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import {
   ChevronLeft,
@@ -15,9 +15,9 @@ import { Alert, AlertDescription, AlertTitle } from "../../../app/components/ui/
 import { Button } from "../../../app/components/ui/button";
 import { ConfirmDialog } from "../../../app/components/ui/confirm-dialog";
 import { StatusBadge } from "../../../app/components/ui/status-badge";
-import { captureAccountScope } from "../../../store/accountScope";
+import { captureAccountScope, type AccountScope } from "../../../store/accountScope";
 import { BaremoEditor } from "../baremos/BaremoEditor";
-import { useBuilderStore } from "../builderStore";
+import { findPendingCopyTarget, useBuilderStore } from "../builderStore";
 import {
   collectPendingImageUploads,
   createDefaultDraftId,
@@ -27,6 +27,7 @@ import {
   validateVersionDocument,
   type DocumentConflictNode,
   type UncertainImageResolutionChoice,
+  type VersionDocument,
 } from "../document";
 import {
   OrderCollisionError,
@@ -37,13 +38,18 @@ import {
 import { useApproveVersion, usePublishVersion, useSaveVersionDocument } from "../mutations";
 import { useInstrumentPermissions } from "../permissions";
 import { PreviewRunner } from "../preview/PreviewRunner";
-import { useScoringStrategies, versionDocumentQuery } from "../queries";
+import { instrumentKeys, useScoringStrategies, versionDocumentQuery } from "../queries";
 import { ItemEditor } from "./ItemEditor";
 import { OutlineTree } from "./OutlineTree";
 import { ProblemsPanel } from "./ProblemsPanel";
 import { PublishDialog, type VersionTransition } from "./PublishDialog";
 import { ReuseSubtestDialog } from "./ReuseSubtestDialog";
-import { DimensionsPanel, OptionScoreMatrix, RuleParametersEditor } from "../scoring-config";
+import {
+  copySubtestScaleConfiguration,
+  DimensionsPanel,
+  OptionScoreMatrix,
+  RuleParametersEditor,
+} from "../scoring-config";
 import { SubtestPanel } from "./SubtestPanel";
 import { VersionMetaPanel } from "./VersionMetaPanel";
 
@@ -70,9 +76,12 @@ export function BuilderLayout({
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   const [conflicts, setConflicts] = useState<DocumentConflictNode[]>([]);
+  const [copyingScales, setCopyingScales] = useState(false);
+  const queryClient = useQueryClient();
   const working = useRef(false);
   const leaving = useRef(false);
-  const pending = saveMutation.isPending || approveMutation.isPending || publishMutation.isPending;
+  const pending =
+    saveMutation.isPending || approveMutation.isPending || publishMutation.isPending || copyingScales;
   const doc = store.versionId === versionId ? store.document : null;
   const dirty = doc !== null && isDocumentDirty(doc);
   const initialized = useRef(false);
@@ -181,6 +190,14 @@ export function BuilderLayout({
     isReconciliationPending &&
     !readOnly &&
     (permissions.canEdit || permissions.canConfigureBaremos);
+  const canRetryScaleCopies =
+    !readOnly &&
+    !dirty &&
+    permissions.canConfigureScoring &&
+    store.pendingScaleCopies.some((entry) => {
+      const target = findPendingCopyTarget(doc, entry);
+      return target !== undefined && target.id !== null;
+    });
   const dispatch = store.dispatch;
 
   function resolveUncertainImage(
@@ -233,6 +250,103 @@ export function BuilderLayout({
     }
   }
 
+  /**
+   * Copia escalas, matriz y baremos por escala de los subtests reutilizados, ya con ids reales.
+   * Devuelve el texto del resumen (con advertencias) y los errores de las copias que fallaron:
+   * esas quedan pendientes para reintentar.
+   */
+  async function runPendingScaleCopies(
+    freshDoc: VersionDocument,
+    scope: AccountScope,
+  ): Promise<{ summary: string[]; failures: string[] }> {
+    const summary: string[] = [];
+    const failures: string[] = [];
+    const entries = [...useBuilderStore.getState().pendingScaleCopies];
+    if (entries.length === 0) return { summary, failures };
+    setCopyingScales(true);
+    let copiedAny = false;
+    try {
+      for (const entry of entries) {
+        const target = findPendingCopyTarget(freshDoc, entry);
+        if (!target || target.id === null) continue;
+        try {
+          const result = await copySubtestScaleConfiguration({
+            sourceVersionId: entry.sourceVersionId,
+            sourceSubtestId: entry.sourceSubtestId,
+            targetVersionId: versionId,
+            targetSubtest: target,
+            strategyId: freshDoc.version.strategyId,
+            canConfigureScoring: permissions.canConfigureScoring,
+            canConfigureBaremos: permissions.canConfigureBaremos,
+            scope,
+          });
+          if (!scope.isCurrent()) return { summary, failures };
+          useBuilderStore.getState().removePendingScaleCopy(entry.targetSubtestDraftId);
+          copiedAny = true;
+          const label = target.name || target.code;
+          summary.push(
+            `Subtest «${label}»: ${result.createdDimensions} escala(s) nueva(s), ${result.copiedRules} regla(s) con ${result.copiedRows} fila(s) de matriz y ${result.copiedBaremos} baremo(s) por escala copiados.`,
+          );
+          if (result.warnings.length > 0) {
+            summary.push(`Advertencias: ${result.warnings.join(" ")}`);
+          }
+          void queryClient.invalidateQueries({ queryKey: instrumentKeys.scoringRules(target.id) });
+        } catch (cause) {
+          if (!scope.isCurrent()) return { summary, failures };
+          failures.push(
+            `No se pudieron copiar las escalas del subtest «${target.name || target.code}»: ${
+              cause instanceof Error ? cause.message : "error desconocido"
+            }.`,
+          );
+        }
+      }
+      if (copiedAny || failures.length > 0) {
+        void queryClient.invalidateQueries({ queryKey: instrumentKeys.dimensions(versionId) });
+        void queryClient.invalidateQueries({ queryKey: instrumentKeys.baremos(versionId) });
+        // Los baremos creados por API entran al borrador recargando el servidor. Se reemplazan
+        // documento y línea base a la vez (como «Descartar»), así que no quedan como cambios
+        // locales ni se duplican en el siguiente guardado. Con ediciones locales en curso no se
+        // sustituye nada: el efecto de carga las respeta y el próximo guardado recarga igualmente.
+        const reloaded = await loaded.refetch();
+        if (!scope.isCurrent()) return { summary, failures };
+        const current = useBuilderStore.getState();
+        if (reloaded.isSuccess) {
+          if (current.document && !isDocumentDirty(current.document) && !current.reconciliationPending) {
+            current.commitSaved(reloaded.data.document);
+          }
+        } else {
+          failures.push("No se pudo recargar la versión; recarga la página para ver los baremos copiados.");
+        }
+      }
+    } finally {
+      setCopyingScales(false);
+    }
+    return { summary, failures };
+  }
+
+  async function retryScaleCopies() {
+    const current = useBuilderStore.getState().document;
+    if (!current || working.current) return;
+    const scope = captureAccountScope();
+    working.current = true;
+    setError(undefined);
+    setMessage(undefined);
+    try {
+      for (const entry of useBuilderStore.getState().pendingScaleCopies) {
+        // Un subtest que ya no está en el documento no se va a guardar: se descarta su copia.
+        if (!findPendingCopyTarget(current, entry)) {
+          useBuilderStore.getState().removePendingScaleCopy(entry.targetSubtestDraftId);
+        }
+      }
+      const { summary, failures } = await runPendingScaleCopies(current, scope);
+      if (!scope.isCurrent()) return;
+      if (summary.length > 0) setMessage(summary.join(" "));
+      if (failures.length > 0) setError(failures.join(" "));
+    } finally {
+      working.current = false;
+    }
+  }
+
   async function save() {
     if (!doc || (!canSave && !canRetryReconciliation) || working.current) return;
     const scope = captureAccountScope();
@@ -241,6 +355,19 @@ export function BuilderLayout({
     setMessage(undefined);
     setConflicts([]);
     const previousPartial = partialSave;
+    // Las copias pendientes siguen al subtest importado (puede haberse renombrado) y se descartan
+    // si el subtest ya no está en el borrador (eliminado, deshecho o descartado).
+    for (const entry of store.pendingScaleCopies) {
+      const localTarget = findPendingCopyTarget(doc, entry);
+      store.removePendingScaleCopy(entry.targetSubtestDraftId);
+      if (localTarget) {
+        store.addPendingScaleCopy({
+          ...entry,
+          targetSubtestDraftId: localTarget.draftId,
+          targetSubtestCode: localTarget.code,
+        });
+      }
+    }
     try {
       const fresh = await saveMutation.mutateAsync({
         document: doc,
@@ -273,6 +400,11 @@ export function BuilderLayout({
         store.commitSaved(fresh.document);
         setConflicts([]);
         setMessage("Versión guardada.");
+        const { summary, failures } = await runPendingScaleCopies(fresh.document, scope);
+        if (scope.isCurrent()) {
+          if (summary.length > 0) setMessage(`Versión guardada. ${summary.join(" ")}`);
+          if (failures.length > 0) setError(failures.join(" "));
+        }
       }
     } catch (cause) {
       if (!scope.isCurrent()) return;
@@ -438,6 +570,11 @@ export function BuilderLayout({
         </div>
       )}
       {message && <p role="status" className="text-sm">{message}</p>}
+      {canRetryScaleCopies && (
+        <Button variant="link" className="h-auto p-0" onClick={() => void retryScaleCopies()}>
+          Reintentar copia de escalas
+        </Button>
+      )}
       {dirty && !validation.canSave && (
         <Alert role="alert" className="border-status-danger-border bg-status-danger-bg text-status-danger-fg">
           <AlertTitle>No se puede guardar mientras existan conflictos de validación</AlertTitle>
@@ -834,7 +971,7 @@ export function BuilderLayout({
       {reuseOpen && (
         <ReuseSubtestDialog
           onClose={() => setReuseOpen(false)}
-          onImport={(template) => {
+          onImport={(template, source) => {
             if (readOnly || !permissions.canEdit) return;
             dispatch({
               type: "IMPORT_SUBTEST_CLONE",
@@ -843,7 +980,15 @@ export function BuilderLayout({
               },
             });
             const imported = useBuilderStore.getState().document?.subtests.at(-1);
-            if (imported) store.selectNode({ kind: "subtest", subtestDraftId: imported.draftId });
+            if (imported) {
+              store.selectNode({ kind: "subtest", subtestDraftId: imported.draftId });
+              store.addPendingScaleCopy({
+                targetSubtestDraftId: imported.draftId,
+                targetSubtestCode: imported.code,
+                sourceSubtestId: source.subtestId,
+                sourceVersionId: source.versionId,
+              });
+            }
             setReuseOpen(false);
           }}
         />

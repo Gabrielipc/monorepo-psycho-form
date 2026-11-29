@@ -82,3 +82,54 @@ describe("OptionList — campo Valor ordinal (F8b)", () => {
     }
   });
 });
+
+describe("OptionList — opciones inactivas en la clave", () => {
+  it("rotula «(inactiva)» y no permite elegir como correcta una opción inactiva", () => {
+    const doc = createCleanDocument();
+    const subtest = doc.subtests[0]!;
+    const item = {
+      ...subtest.items[0]!,
+      options: [
+        subtest.items[0]!.options[0]!,
+        { ...subtest.items[0]!.options[1]!, persistedInactive: true },
+      ],
+    };
+    const dispatched: DocumentAction[] = [];
+
+    render(
+      <OptionList
+        subtestDraftId={subtest.draftId}
+        subtestDefaultRuleId={subtest.defaultRuleId}
+        item={item}
+        readOnly={false}
+        canEdit={true}
+        canConfigureScoring={true}
+        onDispatch={(action) => dispatched.push(action)}
+        onRegisterPendingFile={() => ({
+          pendingFileId: "p1",
+          previewUrl: "blob:p1",
+          fileName: "a.png",
+        })}
+        onRemovePendingFile={vi.fn()}
+      />,
+    );
+
+    expect(screen.getAllByText("(inactiva)")).toHaveLength(1);
+    const activeRadio = screen.getByRole("radio", { name: "Marcar opción A como correcta" });
+    const inactiveRadio = screen.getByRole("radio", { name: "Marcar opción B como correcta" });
+    expect(activeRadio).toBeEnabled();
+    expect(inactiveRadio).toBeDisabled();
+
+    fireEvent.click(inactiveRadio);
+    expect(dispatched.filter((action) => action.type === "SET_CORRECT_OPTION")).toEqual([]);
+
+    fireEvent.click(activeRadio);
+    expect(dispatched).toContainEqual({
+      type: "SET_CORRECT_OPTION",
+      subtestDraftId: subtest.draftId,
+      itemDraftId: item.draftId,
+      optionDraftId: item.options[0]!.draftId,
+    });
+  });
+});
+

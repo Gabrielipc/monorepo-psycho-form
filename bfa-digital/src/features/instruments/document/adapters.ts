@@ -284,7 +284,7 @@ export class IncompleteVersionCloneError extends Error {
   }
 }
 
-const normalizeCode = (value: string): string => value.trim().toUpperCase();
+export const normalizeCode = (value: string): string => value.trim().toUpperCase();
 
 async function resolveTestAndVersion(
   versionId: number,

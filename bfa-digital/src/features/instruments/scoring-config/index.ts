@@ -3,6 +3,11 @@ export {
   type DimensionsPanelProps,
 } from "./DimensionsPanel";
 export {
+  copySubtestScaleConfiguration,
+  type CopySubtestScaleConfigurationInput,
+  type CopySubtestScaleConfigurationResult,
+} from "./copyScaleConfiguration";
+export {
   OptionScoreMatrix,
   type OptionScoreMatrixProps,
 } from "./OptionScoreMatrix";

@@ -4,6 +4,7 @@ import { useStaffAuth } from "../../../store/staffAuth";
 import {
   BUILDER_DRAFT_STORAGE_PREFIX,
   getDraftStorageKey,
+  findPendingCopyTarget,
   MAX_HISTORY,
   useBuilderStore,
 } from "../builderStore";
@@ -487,5 +488,64 @@ describe("builderStore", () => {
     expect(freshOutcome.applied).toBe(true);
     expect(useBuilderStore.getState().getPendingFilesMap()[newPending.pendingFileId]).toBeUndefined();
     expect(useBuilderStore.getState().getPendingFilesMap()[otherPending.pendingFileId]).toBe(otherFile);
+  });
+
+  describe("copias pendientes de escalas (reutilizar subtest)", () => {
+    const entry = {
+      targetSubtestDraftId: "sub-imported",
+      targetSubtestCode: "MEM",
+      sourceSubtestId: 77,
+      sourceVersionId: 5,
+    };
+
+    it("agrega (con reemplazo por draftId) y quita entradas", () => {
+      const store = useBuilderStore.getState();
+      store.addPendingScaleCopy(entry);
+      store.addPendingScaleCopy({ ...entry, targetSubtestCode: "MEM-2" });
+      store.addPendingScaleCopy({ ...entry, targetSubtestDraftId: "sub-otro" });
+      expect(useBuilderStore.getState().pendingScaleCopies.map((e) => [e.targetSubtestDraftId, e.targetSubtestCode])).toEqual([
+        ["sub-imported", "MEM-2"],
+        ["sub-otro", "MEM"],
+      ]);
+
+      useBuilderStore.getState().removePendingScaleCopy("sub-imported");
+      expect(useBuilderStore.getState().pendingScaleCopies.map((e) => e.targetSubtestDraftId)).toEqual(["sub-otro"]);
+    });
+
+    it("sobrevive a commitSaved de la misma versión y se limpia al reiniciar, cambiar de versión o descartar", () => {
+      const doc = createCleanDocument();
+      useBuilderStore.getState().initDocument(doc);
+      useBuilderStore.getState().addPendingScaleCopy(entry);
+
+      useBuilderStore.getState().commitSaved(doc);
+      expect(useBuilderStore.getState().pendingScaleCopies).toHaveLength(1);
+
+      useBuilderStore.getState().discardAutosave();
+      expect(useBuilderStore.getState().pendingScaleCopies).toEqual([]);
+
+      useBuilderStore.getState().addPendingScaleCopy(entry);
+      useBuilderStore.getState().commitSaved({ ...doc, version: { ...doc.version, versionId: 11 } });
+      expect(useBuilderStore.getState().pendingScaleCopies).toEqual([]);
+
+      useBuilderStore.getState().addPendingScaleCopy(entry);
+      useBuilderStore.getState().initDocument(doc);
+      expect(useBuilderStore.getState().pendingScaleCopies).toEqual([]);
+
+      useBuilderStore.getState().addPendingScaleCopy(entry);
+      useBuilderStore.getState().reset();
+      expect(useBuilderStore.getState().pendingScaleCopies).toEqual([]);
+    });
+
+    it("findPendingCopyTarget busca por draftId y, si no, por código entre los subtests activos", () => {
+      const doc = createCleanDocument();
+      const subtest = doc.subtests[0]!;
+      expect(
+        findPendingCopyTarget(doc, { ...entry, targetSubtestDraftId: subtest.draftId, targetSubtestCode: "OTRO" }),
+      ).toBe(subtest);
+      expect(findPendingCopyTarget(doc, { ...entry, targetSubtestCode: " MEM " })).toBe(subtest);
+      expect(findPendingCopyTarget(doc, { ...entry, targetSubtestCode: "NO-EXISTE" })).toBeUndefined();
+      const deleted = { ...doc, subtests: [{ ...subtest, status: "DELETED" as const }] };
+      expect(findPendingCopyTarget(deleted, { ...entry, targetSubtestCode: "MEM" })).toBeUndefined();
+    });
   });
 });

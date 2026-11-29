@@ -58,6 +58,26 @@ interface PersistedDraftPayload {
   sent?: SentSnapshot;
 }
 
+/** Copia de escalas, matriz y baremos por escala de un subtest reutilizado, pendiente del guardado. */
+export interface PendingScaleCopy {
+  targetSubtestDraftId: string;
+  targetSubtestCode: string;
+  sourceSubtestId: number;
+  sourceVersionId: number;
+}
+
+/** Subtest activo del documento al que apunta una copia pendiente (por draftId; si no, por código). */
+export function findPendingCopyTarget(
+  doc: VersionDocument,
+  entry: PendingScaleCopy,
+): VersionDocument["subtests"][number] | undefined {
+  const active = doc.subtests.filter(isActiveDraftNode);
+  return (
+    active.find((subtest) => subtest.draftId === entry.targetSubtestDraftId) ??
+    active.find((subtest) => codeKey(subtest.code) === codeKey(entry.targetSubtestCode))
+  );
+}
+
 export interface BuilderState {
   versionId: number | null;
   document: VersionDocument | null;
@@ -72,6 +92,10 @@ export interface BuilderState {
   reconciliationPending: boolean;
   partialSave: PersistedPartialSaveInfo | null;
   sent: SentSnapshot;
+  /** Solo en memoria: se pierde al recargar la página y al cambiar de versión. */
+  pendingScaleCopies: PendingScaleCopy[];
+  addPendingScaleCopy: (entry: PendingScaleCopy) => void;
+  removePendingScaleCopy: (targetSubtestDraftId: string) => void;
   initDocument: (serverDoc: VersionDocument) => void;
   dispatch: (action: DocumentAction) => void;
   undo: () => void;
@@ -426,6 +450,26 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
   reconciliationPending: false,
   partialSave: null,
   sent: createEmptySentSnapshot(),
+  pendingScaleCopies: [],
+
+  addPendingScaleCopy: (entry) => {
+    set((state) => ({
+      pendingScaleCopies: [
+        ...state.pendingScaleCopies.filter(
+          (existing) => existing.targetSubtestDraftId !== entry.targetSubtestDraftId,
+        ),
+        entry,
+      ],
+    }));
+  },
+
+  removePendingScaleCopy: (targetSubtestDraftId) => {
+    set((state) => ({
+      pendingScaleCopies: state.pendingScaleCopies.filter(
+        (existing) => existing.targetSubtestDraftId !== targetSubtestDraftId,
+      ),
+    }));
+  },
 
   initDocument: (serverDoc) => {
     const userId = getCurrentUserId();
@@ -442,6 +486,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
         partialSave: null,
         sent: createEmptySentSnapshot(),
         selectedNode: DEFAULT_SELECTED_NODE,
+        pendingScaleCopies: [],
         past: [],
         future: [],
         pendingFiles: {},
@@ -462,6 +507,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
         partialSave: restored.partialSave ?? null,
         sent: restored.sent ?? createEmptySentSnapshot(),
         selectedNode: DEFAULT_SELECTED_NODE,
+        pendingScaleCopies: [],
         past: [],
         future: [],
         pendingFiles: {},
@@ -480,6 +526,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       partialSave: null,
       sent: createEmptySentSnapshot(),
       selectedNode: DEFAULT_SELECTED_NODE,
+      pendingScaleCopies: [],
       past: [],
       future: [],
       pendingFiles: {},
@@ -638,6 +685,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       partialSave: null,
       sent: createEmptySentSnapshot(),
       selectedNode: reconcileSelectedNode(baseline, state.selectedNode),
+      pendingScaleCopies: [],
       past: [],
       future: [],
       pendingFiles: {},
@@ -829,6 +877,9 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       state.selectedNode,
     );
 
+    const sameVersion =
+      state.versionId === null || state.versionId === freshServerDoc.version.versionId;
+
     set({
       versionId: freshServerDoc.version.versionId,
       document: freshServerDoc,
@@ -837,6 +888,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       reconciliationPending: false,
       partialSave: null,
       sent: createEmptySentSnapshot(),
+      pendingScaleCopies: sameVersion ? state.pendingScaleCopies : [],
       selectedNode: remappedSelection,
       past: [],
       future: [],
@@ -856,6 +908,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       reconciliationPending: false,
       partialSave: null,
       sent: createEmptySentSnapshot(),
+      pendingScaleCopies: [],
       selectedNode: DEFAULT_SELECTED_NODE,
       past: [],
       future: [],
