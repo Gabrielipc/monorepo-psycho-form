@@ -388,10 +388,6 @@ export function BuilderLayout({
     setMessage(undefined);
     setConflicts([]);
     const previousPartial = partialSave;
-    // Los pendientes se descartan si su subtest ya no está en el borrador y se marcan como
-    // eliminados los ítems/opciones que el usuario quitó (omisión intencional). Los draftIds del
-    // cliente siguen vigentes aquí, antes de que el guardado recargue el documento del servidor.
-    useBuilderStore.getState().reconcilePendingScaleCopies(doc);
     // Se anotan los códigos actuales de subtest, ítems y opciones sobre el MISMO documento que se
     // envía: son los que el backend persistirá y permiten resolver los ids reales en el documento
     // recargado (los snapshots de guardado no traen ids de ítems ni de opciones).
@@ -427,6 +423,10 @@ export function BuilderLayout({
         permissions,
       });
       if (scope.isCurrent()) {
+        // Solo tras un guardado exitoso se consolidan las omisiones intencionales (ítems/opciones que
+        // el usuario eliminó) y se descartan los pendientes cuyo subtest ya no está en el borrador:
+        // si el guardado falla, la marca no cambia y deshacer la eliminación sigue siendo posible.
+        useBuilderStore.getState().reconcilePendingScaleCopies(doc);
         // Antes de commitSaved (que descarta pendientes sin subtest): ids reales por código anotado.
         useBuilderStore.getState().resolvePendingScaleCopyIds(fresh.document);
         store.commitSaved(fresh.document);

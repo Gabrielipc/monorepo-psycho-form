@@ -689,6 +689,36 @@ describe("builderStore", () => {
       expect(useBuilderStore.getState().pendingScaleCopies).toEqual([]);
     });
 
+    it("R4: la marca removed se recalcula desde el documento (deshacer la vuelve a normal) y no toca lo ya resuelto", () => {
+      const { imported } = importTemplate();
+      const item = imported.items[0]!;
+      const before = useBuilderStore.getState().document!;
+      useBuilderStore.getState().dispatch({
+        type: "DELETE_OPTION",
+        subtestDraftId: imported.draftId,
+        itemDraftId: item.draftId,
+        optionDraftId: item.options[1]!.draftId,
+      });
+      // Calcular la marca no escribe nada por sí solo: solo la acción explícita (tras guardar con éxito).
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.every((o) => !o.removed)).toBe(true);
+      useBuilderStore.getState().reconcilePendingScaleCopies(useBuilderStore.getState().document!);
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.map((o) => o.removed)).toEqual([false, true]);
+
+      // Un documento donde la opción existe de nuevo (deshacer) devuelve la entrada a normal.
+      useBuilderStore.getState().reconcilePendingScaleCopies(before);
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.map((o) => o.removed)).toEqual([false, false]);
+
+      // Una entrada ya resuelta (id real) no se recalcula.
+      useBuilderStore.getState().undo();
+      useBuilderStore.getState().annotatePendingScaleCopyCodes(useBuilderStore.getState().document!);
+      useBuilderStore.getState().resolvePendingScaleCopyIds(reloadedDocument(imported, { subtest: 21, item: 31, options: [41, 42] }));
+      useBuilderStore.getState().reconcilePendingScaleCopies(useBuilderStore.getState().document!);
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.map((o) => [o.targetOptionId, o.removed])).toEqual([
+        [41, false],
+        [42, false],
+      ]);
+    });
+
     it("agrega (con reemplazo por draftId) y quita entradas", () => {
       const { entry } = importTemplate();
       useBuilderStore.getState().addPendingScaleCopy({ ...entry, sourceSubtestId: 88 });

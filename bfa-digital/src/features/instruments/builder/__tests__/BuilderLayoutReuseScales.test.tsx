@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 
 import { useStaffAuth } from "../../../../store/staffAuth";
@@ -218,6 +218,8 @@ interface FakeBackend {
   created: { code: string; name: string; items: Array<{ code: string; order: number; options: Array<{ code: string; order: number }> }> } | null;
   baremos: Array<Record<string, unknown>>;
   configurationCalls: number;
+  /** Hace que la próxima llamada a POST /configuration sea rechazada (400) sin escribir nada. */
+  failNextConfiguration: boolean;
 }
 
 /**
@@ -226,7 +228,7 @@ interface FakeBackend {
  * con ids reales (subtest 21, ítems 31…, opciones 41… en el orden enviado).
  */
 function installBackend(): FakeBackend {
-  const backend: FakeBackend = { created: null, baremos: [], configurationCalls: 0 };
+  const backend: FakeBackend = { created: null, baremos: [], configurationCalls: 0, failNextConfiguration: false };
   const createdTemplate = () => {
     const created = backend.created!;
     let optionId = 41;
@@ -292,6 +294,14 @@ function installBackend(): FakeBackend {
     http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok([]))),
     http.post(`${API}/test-versions/10/configuration`, async ({ request }) => {
       backend.configurationCalls += 1;
+      if (backend.failNextConfiguration) {
+        backend.failNextConfiguration = false;
+        // Rechazo definitivo (4xx): el guardado falla sin dejar nada escrito ni reconciliación pendiente.
+        return HttpResponse.json(
+          { success: false, data: null, message: "Rechazado", error: { code: "INVALID_VERSION_DRAFT", message: "Rechazado" }, correlationId: "cid-reject" },
+          { status: 400 },
+        );
+      }
       const body = (await request.json()) as {
         subtests: Array<{
           code: string;
@@ -531,6 +541,74 @@ describe("BuilderLayout — copia de escalas al reutilizar un subtest", () => {
     await waitFor(() => expect(useBuilderStore.getState().pendingScaleCopies).toEqual([]));
     expect(screen.queryByRole("button", { name: "Reintentar copia de escalas" })).not.toBeInTheDocument();
     expect(screen.queryByText("La copia de escalas no se completó")).not.toBeInTheDocument();
+
+    unmount();
+    queryClient.clear();
+  });
+
+  it("R4: eliminar una opción, fallar el guardado, deshacer y guardar de nuevo copia la fila de esa opción", async () => {
+    const copySpy = vi
+      .spyOn(copyModule, "copySubtestScaleConfiguration")
+      .mockResolvedValue(NETWORK_COMPLETE);
+
+    const { unmount, queryClient } = await renderAndImport();
+    const imported = useBuilderStore.getState().document!.subtests.at(-1)!;
+    const item = imported.items[0]!;
+    act(() => {
+      useBuilderStore.getState().dispatch({
+        type: "DELETE_OPTION",
+        subtestDraftId: imported.draftId,
+        itemDraftId: item.draftId,
+        optionDraftId: item.options[1]!.draftId,
+      });
+    });
+
+    // El guardado falla antes de escribir: la marca de eliminado NO se consolida.
+    backend.failNextConfiguration = true;
+    fireEvent.click(screen.getByRole("button", { name: "Guardar borrador" }));
+    await waitFor(() => expect(backend.configurationCalls).toBe(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Guardar borrador" })).toBeEnabled());
+    expect(copySpy).not.toHaveBeenCalled();
+    expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.every((option) => !option.removed)).toBe(true);
+
+    // El usuario deshace la eliminación y guarda: la opción B vuelve a copiarse.
+    act(() => useBuilderStore.getState().undo());
+    fireEvent.click(screen.getByRole("button", { name: "Guardar borrador" }));
+
+    await waitFor(() => expect(copySpy).toHaveBeenCalledTimes(1));
+    const input = copySpy.mock.calls[0]![0];
+    expect(input.optionMap.map((option) => [option.sourceOptionId, option.targetOptionId, option.removed])).toEqual([
+      [7001, 41, false],
+      [7002, 42, false],
+    ]);
+
+    unmount();
+    queryClient.clear();
+  });
+
+  it("R4: una opción eliminada y guardada con éxito queda como omisión intencional (removed)", async () => {
+    const copySpy = vi
+      .spyOn(copyModule, "copySubtestScaleConfiguration")
+      .mockResolvedValue(NETWORK_COMPLETE);
+
+    const { unmount, queryClient } = await renderAndImport();
+    const imported = useBuilderStore.getState().document!.subtests.at(-1)!;
+    const item = imported.items[0]!;
+    act(() => {
+      useBuilderStore.getState().dispatch({
+        type: "DELETE_OPTION",
+        subtestDraftId: imported.draftId,
+        itemDraftId: item.draftId,
+        optionDraftId: item.options[1]!.draftId,
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar borrador" }));
+
+    await waitFor(() => expect(copySpy).toHaveBeenCalledTimes(1));
+    expect(copySpy.mock.calls[0]![0].optionMap.map((option) => [option.sourceOptionId, option.targetOptionId, option.removed])).toEqual([
+      [7001, 41, false],
+      [7002, null, true],
+    ]);
 
     unmount();
     queryClient.clear();

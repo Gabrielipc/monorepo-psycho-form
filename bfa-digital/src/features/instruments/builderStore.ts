@@ -266,9 +266,10 @@ export function resolveCopyIds(doc: VersionDocument, entry: PendingScaleCopy): P
 }
 
 /**
- * Marca como eliminados (omisión intencional) los ítems/opciones mapeados que ya no están activos
- * en el borrador. Se llama sobre el documento local antes de guardar, cuando los draftIds del cliente
- * siguen vigentes; un nodo con id real conocido también se reconoce por ese id.
+ * Recalcula la marca `removed` (omisión intencional) de los ítems/opciones mapeados según el
+ * documento enviado a guardar: sin existir activos (por draftId del cliente) quedan marcados; si
+ * existen vuelven a normal (deshacer una eliminación). Las entradas ya resueltas, con id real, no se
+ * recalculan. Debe aplicarse solo tras un guardado exitoso (ver `reconcilePendingScaleCopies`).
  */
 export function markRemovedCopyNodes(doc: VersionDocument, entry: PendingScaleCopy): PendingScaleCopy {
   const subtest = findPendingCopyTarget(doc, entry);
@@ -277,26 +278,18 @@ export function markRemovedCopyNodes(doc: VersionDocument, entry: PendingScaleCo
   const activeOptions = activeItems.flatMap((item) => item.options.filter(isActiveDraftNode));
   let changed = false;
   const itemMap = entry.itemMap.map((mapping) => {
-    if (mapping.removed) return mapping;
-    const alive = activeItems.some(
-      (item) =>
-        item.draftId === mapping.targetItemDraftId ||
-        (mapping.targetItemId !== null && item.id === mapping.targetItemId),
-    );
-    if (alive) return mapping;
+    if (mapping.targetItemId !== null) return mapping;
+    const removed = !activeItems.some((item) => item.draftId === mapping.targetItemDraftId);
+    if (removed === mapping.removed) return mapping;
     changed = true;
-    return { ...mapping, removed: true };
+    return { ...mapping, removed };
   });
   const optionMap = entry.optionMap.map((mapping) => {
-    if (mapping.removed) return mapping;
-    const alive = activeOptions.some(
-      (option) =>
-        option.draftId === mapping.targetOptionDraftId ||
-        (mapping.targetOptionId !== null && option.id === mapping.targetOptionId),
-    );
-    if (alive) return mapping;
+    if (mapping.targetOptionId !== null) return mapping;
+    const removed = !activeOptions.some((option) => option.draftId === mapping.targetOptionDraftId);
+    if (removed === mapping.removed) return mapping;
     changed = true;
-    return { ...mapping, removed: true };
+    return { ...mapping, removed };
   });
   return changed ? { ...entry, itemMap, optionMap } : entry;
 }
@@ -347,7 +340,10 @@ export interface BuilderState {
   annotatePendingScaleCopyCodes: (doc: VersionDocument) => void;
   /** Resuelve ids reales de subtest, ítems y opciones en un documento recargado del servidor. */
   resolvePendingScaleCopyIds: (doc: VersionDocument) => void;
-  /** Descarta pendientes huérfanos y marca como eliminados los nodos que el usuario quitó. */
+  /**
+   * Descarta pendientes huérfanos y recalcula los nodos eliminados según el documento enviado. Llamar
+   * solo tras un guardado exitoso: si el guardado falla, la marca no debe cambiar.
+   */
   reconcilePendingScaleCopies: (doc: VersionDocument) => void;
   initDocument: (serverDoc: VersionDocument) => void;
   dispatch: (action: DocumentAction) => void;

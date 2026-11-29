@@ -128,7 +128,7 @@ const baseOptionMap = () => [
 type RuleWire = ReturnType<typeof ruleWire>;
 type DimensionWire = ReturnType<typeof dimensionWire>;
 type BaremoWire = ReturnType<typeof baremoWire>;
-type RangeWire = ReturnType<typeof rangeWire>;
+type RangeWire = Record<string, unknown>;
 
 /** Backend simulado con estado: las escrituras se ven en las lecturas siguientes (reintentos). */
 interface FakeBackend {
@@ -278,6 +278,15 @@ function installServer(initial: Partial<Pick<FakeBackend, "dimensions" | "rules"
         versionTestId: TARGET_VERSION,
         codigoBaremo: body.code as string,
         dimensionResultadoId: body.dimensionId,
+        nombre: body.name,
+        descripcion: body.description ?? null,
+        grupoNormativo: body.normativeGroup ?? null,
+        criterioEdadMinima: body.minAge ?? null,
+        criterioEdadMaxima: body.maxAge ?? null,
+        criterioSexoId: body.sexId ?? null,
+        criterioCarreraId: body.careerId ?? null,
+        vigenteDesde: body.validFrom ?? null,
+        vigenteHasta: body.validTo ?? null,
       });
       backend.baremos.push(created);
       return HttpResponse.json(ok(created));
@@ -290,14 +299,32 @@ function installServer(initial: Partial<Pick<FakeBackend, "dimensions" | "rules"
       const body = (await request.json()) as Record<string, unknown>;
       backend.createdRangeBodies.push(body);
       const list = backend.rangesByBaremo.get(baremoId) ?? [];
-      const created = rangeWire(1000 + rangeCalls, baremoId, body.order as number, body.minScore as number, body.maxScore as number);
-      list.push({ ...created, categoria: body.category as string });
+      const created = {
+        ...rangeWire(1000 + rangeCalls, baremoId, body.order as number, body.minScore as number, body.maxScore as number),
+        percentil: body.percentile ?? null,
+        categoria: body.category as string,
+        interpretacion: body.interpretation ?? null,
+        recomendacion: body.recommendation ?? null,
+      };
+      list.push(created);
       backend.rangesByBaremo.set(baremoId, list);
       return HttpResponse.json(ok(created));
     }),
   );
   return backend;
 }
+
+/** Criterios normativos del baremo EXT-JOV del origen. */
+const EXT_JOV_CRITERIA = {
+  descripcion: "Jóvenes",
+  grupoNormativo: "Universitarios",
+  criterioEdadMinima: 18,
+  criterioEdadMaxima: 30,
+  criterioSexoId: 1,
+  criterioCarreraId: 4,
+  vigenteDesde: "2026-01-01",
+  vigenteHasta: "2026-12-31",
+};
 
 const baseInput = () => ({
   sourceVersionId: SOURCE_VERSION,
@@ -490,7 +517,7 @@ describe("copySubtestScaleConfiguration", () => {
     const backend = installServer({
       baremos: [
         baremoWire({ id: 950, versionTestId: TARGET_VERSION, codigoBaremo: "dup", dimensionResultadoId: 900 }),
-        baremoWire({ id: 951, versionTestId: TARGET_VERSION, codigoBaremo: "ext-jov", dimensionResultadoId: 801 }),
+        baremoWire({ id: 951, versionTestId: TARGET_VERSION, codigoBaremo: "ext-jov", dimensionResultadoId: 801, ...EXT_JOV_CRITERIA }),
       ],
       dimensions: [
         dimensionWire({ id: 900, versionTestId: TARGET_VERSION, codigoDimension: "NEU", ordenPresentacion: 7 }),
@@ -562,6 +589,150 @@ describe("copySubtestScaleConfiguration", () => {
     expect(result.warnings.some((w) => w.includes("EXT") && w.includes("sin subtest asociado"))).toBe(true);
     expect(backend.calls).not.toContain("POST dimension");
     expect(backend.putBodies[0]!.rows[0]).toMatchObject({ optionId: 40, dimensionId: 901 });
+  });
+
+  it("R1: una escala GLOBAL de origen con homónima GLOBAL del destino asociada a otro subtest es un conflicto", async () => {
+    // NEU es global en el origen (sin subtest); en el destino existe activa pero asociada a otro subtest.
+    const backend = installServer({
+      dimensions: [
+        dimensionWire({ id: 900, versionTestId: TARGET_VERSION, codigoDimension: "NEU", subtestId: 999, ordenPresentacion: 7 }),
+      ],
+    });
+
+    const result = await copySubtestScaleConfiguration(baseInput());
+
+    expect(result.complete).toBe(false);
+    expect(result.conflicts).toEqual([
+      "La escala «NEU» de esta versión está asociada a otro subtest: cambia su código o su asociación y reintenta la copia.",
+    ]);
+    // Ninguna fila ni baremo usa la escala conflictiva (900).
+    expect(backend.putBodies.flatMap((put) => put.rows).some((row) => row.dimensionId === 900)).toBe(false);
+    expect(backend.createdBaremoBodies.map((body) => body.dimensionId)).not.toContain(900);
+  });
+
+  it("R1: una homónima activa asociada al propio subtest destino se reutiliza aunque la de origen sea global", async () => {
+    const backend = installServer({
+      dimensions: [
+        dimensionWire({ id: 900, versionTestId: TARGET_VERSION, codigoDimension: "NEU", subtestId: TARGET_SUBTEST, ordenPresentacion: 7 }),
+      ],
+    });
+
+    const result = await copySubtestScaleConfiguration(baseInput());
+
+    expect(result.conflicts).toEqual([]);
+    expect(backend.putBodies[0]!.rows).toContainEqual({ optionId: 41, dimensionId: 900, score: 1, weight: 2, active: false });
+    expect(result.complete).toBe(true);
+  });
+
+  it("R2: no copia escalas inactivas del origen; con una homónima inactiva en conflicto, activarla y reintentar completa sin crear inactivas", async () => {
+    const backend = installServer({
+      dimensions: [
+        dimensionWire({ id: 901, versionTestId: TARGET_VERSION, codigoDimension: "EXT", subtestId: TARGET_SUBTEST, activa: false, ordenPresentacion: 1 }),
+      ],
+      baremos: [],
+    });
+    // Origen: EXT activa (101) e INA inactiva (105); una fila y un baremo usan INA.
+    server.use(
+      http.get(`${API}/test-versions/${SOURCE_VERSION}/dimensions`, () =>
+        HttpResponse.json(
+          ok([
+            dimensionWire({ id: 101, codigoDimension: "EXT", subtestId: SOURCE_SUBTEST, ordenPresentacion: 1 }),
+            dimensionWire({ id: 105, codigoDimension: "INA", subtestId: SOURCE_SUBTEST, activa: false, ordenPresentacion: 2 }),
+          ]),
+        ),
+      ),
+      http.get(`${API}/scoring-rules/88/option-scores`, () =>
+        HttpResponse.json(ok([scoreWire(1, 401, 101, 2), scoreWire(2, 402, 105, 7)])),
+      ),
+      http.get(`${API}/test-versions/${SOURCE_VERSION}/baremos`, () =>
+        HttpResponse.json(ok([baremoWire({ id: 74, codigoBaremo: "INA-B", dimensionResultadoId: 105 })])),
+      ),
+    );
+
+    const first = await copySubtestScaleConfiguration(baseInput());
+
+    expect(first.complete).toBe(false);
+    expect(first.conflicts).toEqual([
+      "La escala «EXT» existe inactiva en esta versión: actívala o cambia su código y reintenta la copia.",
+    ]);
+    expect(first.warnings.some((w) => w.includes("INA") && w.includes("inactiva en el origen"))).toBe(true);
+    expect(backend.calls).not.toContain("POST dimension");
+
+    // El usuario activa la escala del destino y reintenta.
+    backend.dimensions[0] = { ...backend.dimensions[0]!, activa: true };
+    const second = await copySubtestScaleConfiguration(baseInput());
+
+    expect(second.complete).toBe(true);
+    expect(second.conflicts).toEqual([]);
+    expect(second.createdDimensions).toBe(0);
+    // Nunca se creó una escala inactiva ni nada que dependa de INA.
+    expect(backend.dimensions.map((dimension) => dimension.codigoDimension)).toEqual(["EXT"]);
+    expect(backend.dimensions.every((dimension) => dimension.activa)).toBe(true);
+    expect(backend.putBodies.at(-1)!.rows).toEqual([{ optionId: 40, dimensionId: 901, score: 2, weight: 1, active: true }]);
+    expect(backend.createdBaremoBodies).toEqual([]);
+    expect(second.warnings.some((w) => w.includes("INA-B") && w.includes("inactiva en el origen"))).toBe(true);
+  });
+
+  describe("R3: baremo homónimo con otro contenido", () => {
+    const targetWithExt = (overrides: Record<string, unknown> = {}) =>
+      installServer({
+        dimensions: [
+          dimensionWire({ id: 900, versionTestId: TARGET_VERSION, codigoDimension: "NEU", ordenPresentacion: 7 }),
+          dimensionWire({ id: 801, versionTestId: TARGET_VERSION, codigoDimension: "EXT", subtestId: TARGET_SUBTEST, ordenPresentacion: 8 }),
+        ],
+        baremos: [
+          baremoWire({ id: 951, versionTestId: TARGET_VERSION, codigoBaremo: "EXT-JOV", dimensionResultadoId: 801, ...EXT_JOV_CRITERIA, ...overrides }),
+          baremoWire({ id: 950, versionTestId: TARGET_VERSION, codigoBaremo: "DUP", dimensionResultadoId: 900 }),
+        ],
+      });
+    const conflictMessage =
+      "El baremo «EXT-JOV» ya existe en esta versión con otro contenido: renómbralo o elimínalo y reintenta la copia.";
+
+    it("mismo código con un percentil distinto en un rango: conflicto sin escribir nada en ese baremo", async () => {
+      const backend = targetWithExt();
+      backend.rangesByBaremo.set(951, [{ ...rangeWire(7, 951, 1, 0, 10), percentil: 99 }]);
+
+      const result = await copySubtestScaleConfiguration(baseInput());
+
+      expect(result.complete).toBe(false);
+      expect(result.conflicts).toEqual([conflictMessage]);
+      expect(backend.createdRangeBodies).toEqual([]);
+      expect(backend.createdBaremoBodies).toEqual([]);
+    });
+
+    it("mismo código con una categoría distinta: conflicto sin intentar insertar rangos", async () => {
+      const backend = targetWithExt();
+      backend.rangesByBaremo.set(951, [{ ...rangeWire(7, 951, 1, 0, 10), categoria: "Otra categoría" }]);
+
+      const result = await copySubtestScaleConfiguration(baseInput());
+
+      expect(result.complete).toBe(false);
+      expect(result.conflicts).toEqual([conflictMessage]);
+      expect(backend.calls.filter((call) => call === "POST range")).toEqual([]);
+    });
+
+    it("criterios normativos distintos (edad mínima) también son conflicto", async () => {
+      const backend = targetWithExt({ criterioEdadMinima: 20 });
+
+      const result = await copySubtestScaleConfiguration(baseInput());
+
+      expect(result.conflicts).toEqual([conflictMessage]);
+      expect(backend.createdRangeBodies).toEqual([]);
+    });
+
+    it("interpretación o recomendación distintas son conflicto; null y vacío son equivalentes", async () => {
+      const backend = targetWithExt();
+      backend.rangesByBaremo.set(951, [{ ...rangeWire(7, 951, 1, 0, 10), interpretacion: "Interp distinta" }]);
+      const different = await copySubtestScaleConfiguration(baseInput());
+      expect(different.conflicts).toEqual([conflictMessage]);
+
+      // Recomendación "" en destino vs null en origen: equivalentes; el rango coincide y falta el segundo.
+      backend.rangesByBaremo.set(951, [{ ...rangeWire(7, 951, 1, 0, 10), recomendacion: "" }]);
+      const same = await copySubtestScaleConfiguration(baseInput());
+      expect(same.conflicts).toEqual([]);
+      expect(same.copiedRanges).toBe(1);
+      expect(same.complete).toBe(true);
+    });
   });
 
   it("un baremo con el mismo código pero otra escala es un conflicto", async () => {

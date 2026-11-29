@@ -74,8 +74,30 @@ export interface CopySubtestScaleConfigurationResult {
 
 const codeKey = (value: string): string => normalizeCode(value);
 const rowKey = (optionId: number, dimensionId: number): string => `${optionId}:${dimensionId}`;
-const rangeKey = (range: Pick<BaremoRange, "minScore" | "maxScore" | "category">): string =>
-  `${range.minScore}|${range.maxScore}|${range.category.trim().toLowerCase()}`;
+const textKey = (value: string | null | undefined): string => (value ?? "").trim().toLowerCase();
+/** Identidad EXACTA de un rango: null y "" son equivalentes, la categoría se normaliza. */
+const rangeKey = (
+  range: Pick<BaremoRange, "minScore" | "maxScore" | "category" | "percentile" | "interpretation" | "recommendation">,
+): string =>
+  [
+    range.minScore,
+    range.maxScore,
+    textKey(range.category),
+    range.percentile ?? "",
+    (range.interpretation ?? "").trim(),
+    (range.recommendation ?? "").trim(),
+  ].join("|");
+/** Criterios normativos de un baremo: grupo, edades, sexo, carrera y vigencia. */
+const baremoCriteriaKey = (baremo: Baremo): string =>
+  [
+    textKey(baremo.normativeGroup),
+    baremo.minAgeCriteria ?? "",
+    baremo.maxAgeCriteria ?? "",
+    baremo.sexCriteriaId ?? "",
+    baremo.careerCriteriaId ?? "",
+    baremo.validFrom ?? "",
+    baremo.validTo ?? "",
+  ].join("|");
 
 function emptyResult(warnings: string[] = []): CopySubtestScaleConfigurationResult {
   return {
@@ -106,12 +128,15 @@ const sameRow = (a: OptionScore, b: OptionScoreRowPayload): boolean =>
  * las escalas por código.
  *
  * Es idempotente y reanudable: reutiliza lo que ya existe y completa lo que falte.
- *  - Escalas: se reutiliza la del mismo código si está activa y su asociación es compatible; si está
- *    inactiva o asociada a otro subtest es un conflicto (sus filas y baremos no se copian).
+ *  - Escalas: se reutiliza la del mismo código solo si está activa y es global o está asociada al
+ *    subtest destino; si está inactiva o asociada a otro subtest es un conflicto (sus filas y baremos
+ *    no se copian). Las escalas inactivas del origen no se copian (el backend ignora sus filas): sus
+ *    filas y baremos se omiten con advertencia.
  *  - Matriz: se reutiliza la regla OPCION_DIMENSION activa con el mismo alcance (ítem o global) y se
  *    reemplazan sus filas por la unión de las actuales y las mapeadas (gana el origen).
- *  - Baremos: se reutiliza el del mismo código y escala y se crean solo los rangos que falten;
- *    el mismo código con otra escala es un conflicto.
+ *  - Baremos: se reutiliza el del mismo código y escala solo si tiene los mismos criterios normativos
+ *    y todos sus rangos existen idénticos en el origen; entonces se crean solo los rangos que falten.
+ *    Cualquier otro baremo homónimo es un conflicto, detectado antes de escribir en él.
  * `complete` es false con cualquier error de red/API o conflicto.
  */
 export async function copySubtestScaleConfiguration(
@@ -161,15 +186,27 @@ export async function copySubtestScaleConfiguration(
     for (const rows of rowsByRuleId.values()) {
       for (const row of rows) referencedIds.add(row.dimensionId);
     }
-    const relevantDimensions = sourceDimensions
+    const relatedDimensions = sourceDimensions
       .filter((dimension) => referencedIds.has(dimension.id) || dimension.subtestId === sourceSubtestId)
       .sort((a, b) => a.order - b.order || a.id - b.id);
-    const relevantIds = new Set(relevantDimensions.map((dimension) => dimension.id));
+    const relevantIds = new Set(relatedDimensions.map((dimension) => dimension.id));
     for (const id of referencedIds) {
       if (!relevantIds.has(id)) {
         warnings.push(`La escala #${id} usada por la matriz no existe en la versión de origen.`);
       }
     }
+    // El backend ignora las escalas inactivas al calificar: no se copian (ni sus filas ni baremos).
+    const inactiveSourceIds = new Set(
+      relatedDimensions.filter((dimension) => !dimension.active).map((dimension) => dimension.id),
+    );
+    for (const dimension of relatedDimensions) {
+      if (inactiveSourceIds.has(dimension.id)) {
+        warnings.push(
+          `La escala «${dimension.code}» está inactiva en el origen: no se copió ni tampoco sus filas de matriz y baremos.`,
+        );
+      }
+    }
+    const relevantDimensions = relatedDimensions.filter((dimension) => dimension.active);
 
     // c) Escalas en la versión destino: se reutilizan si son compatibles; si no, conflicto.
     const dimensionIdMap = new Map<number, number>();
@@ -190,17 +227,17 @@ export async function copySubtestScaleConfiguration(
             );
             continue;
           }
-          if (boundToSource) {
-            if (existing.subtestId === null) {
-              warnings.push(
-                `La escala «${existing.code}» ya existía en esta versión sin subtest asociado: se reutilizó sin modificarla.`,
-              );
-            } else if (existing.subtestId !== targetSubtestId) {
-              conflicts.push(
-                `La escala «${existing.code}» de esta versión está asociada a otro subtest: cambia su código o su asociación y reintenta la copia.`,
-              );
-              continue;
-            }
+          // Una escala asociada a otro subtest no se puede reutilizar, sea la de origen global o no.
+          if (existing.subtestId !== null && existing.subtestId !== targetSubtestId) {
+            conflicts.push(
+              `La escala «${existing.code}» de esta versión está asociada a otro subtest: cambia su código o su asociación y reintenta la copia.`,
+            );
+            continue;
+          }
+          if (boundToSource && existing.subtestId === null) {
+            warnings.push(
+              `La escala «${existing.code}» ya existía en esta versión sin subtest asociado: se reutilizó sin modificarla.`,
+            );
           }
           dimensionIdMap.set(dimension.id, existing.id);
           continue;
@@ -275,6 +312,10 @@ export async function copySubtestScaleConfiguration(
             }
             if (option.targetOptionId === null) {
               unresolved += 1;
+              continue;
+            }
+            if (inactiveSourceIds.has(row.dimensionId)) {
+              skipped.push(`la escala #${row.dimensionId} está inactiva en el origen`);
               continue;
             }
             const targetDimensionId = dimensionIdMap.get(row.dimensionId);
@@ -370,6 +411,12 @@ export async function copySubtestScaleConfiguration(
           }
           for (const baremo of sourceBaremos) {
             const label = baremo.name || baremo.code;
+            if (inactiveSourceIds.has(baremo.dimensionId!)) {
+              warnings.push(
+                `Baremo "${label}" (${baremo.code}) omitido: su escala está inactiva en el origen.`,
+              );
+              continue;
+            }
             const targetDimensionId = dimensionIdMap.get(baremo.dimensionId!);
             if (targetDimensionId === undefined) {
               warnings.push(
@@ -392,8 +439,21 @@ export async function copySubtestScaleConfiguration(
             );
             let existingRangeKeys = new Set<string>();
             if (targetBaremo) {
+              // Solo se reutiliza un baremo con el mismo contenido (p. ej. uno que esta misma copia
+              // dejó a medias); si no, conflicto antes de escribir nada en él.
               scope?.assertCurrent();
-              existingRangeKeys = new Set((await listBaremoRanges(targetBaremo.id)).map(rangeKey));
+              const targetRanges = await listBaremoRanges(targetBaremo.id);
+              const sourceKeys = new Set(sourceRanges.map(rangeKey));
+              const sameContent =
+                baremoCriteriaKey(targetBaremo) === baremoCriteriaKey(baremo) &&
+                targetRanges.every((range) => sourceKeys.has(rangeKey(range)));
+              if (!sameContent) {
+                conflicts.push(
+                  `El baremo «${baremo.code}» ya existe en esta versión con otro contenido: renómbralo o elimínalo y reintenta la copia.`,
+                );
+                continue;
+              }
+              existingRangeKeys = new Set(targetRanges.map(rangeKey));
             } else {
               scope?.assertCurrent();
               targetBaremo = await createBaremo({
