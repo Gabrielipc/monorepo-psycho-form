@@ -75,11 +75,19 @@ export interface CopySubtestScaleConfigurationResult {
 const codeKey = (value: string): string => normalizeCode(value);
 const rowKey = (optionId: number, dimensionId: number): string => `${optionId}:${dimensionId}`;
 const textKey = (value: string | null | undefined): string => (value ?? "").trim().toLowerCase();
-/** Identidad EXACTA de un rango: null y "" son equivalentes, la categoría se normaliza. */
+/**
+ * Identidad EXACTA de un rango: null y "" son equivalentes, la categoría se normaliza. Incluye el
+ * orden porque (baremo, orden) es único en la base: un rango igual con otro orden haría fallar la
+ * inserción de los faltantes.
+ */
 const rangeKey = (
-  range: Pick<BaremoRange, "minScore" | "maxScore" | "category" | "percentile" | "interpretation" | "recommendation">,
+  range: Pick<
+    BaremoRange,
+    "minScore" | "maxScore" | "category" | "percentile" | "interpretation" | "recommendation" | "order"
+  >,
 ): string =>
   [
+    range.order,
     range.minScore,
     range.maxScore,
     textKey(range.category),
@@ -449,7 +457,7 @@ export async function copySubtestScaleConfiguration(
                 targetRanges.every((range) => sourceKeys.has(rangeKey(range)));
               if (!sameContent) {
                 conflicts.push(
-                  `El baremo «${baremo.code}» ya existe en esta versión con otro contenido: renómbralo o elimínalo y reintenta la copia.`,
+                  `El baremo «${baremo.code}» ya existe en esta versión con otro contenido: renómbralo en Baremos y reintenta la copia.`,
                 );
                 continue;
               }

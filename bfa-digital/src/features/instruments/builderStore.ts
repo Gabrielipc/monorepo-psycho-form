@@ -268,8 +268,8 @@ export function resolveCopyIds(doc: VersionDocument, entry: PendingScaleCopy): P
 /**
  * Recalcula la marca `removed` (omisión intencional) de los ítems/opciones mapeados según el
  * documento enviado a guardar: sin existir activos (por draftId del cliente) quedan marcados; si
- * existen vuelven a normal (deshacer una eliminación). Las entradas ya resueltas, con id real, no se
- * recalculan. Debe aplicarse solo tras un guardado exitoso (ver `reconcilePendingScaleCopies`).
+ * existen vuelven a normal (deshacer una eliminación). Las entradas ya resueltas se buscan por su id
+ * real. Debe aplicarse solo tras un guardado exitoso (ver `reconcilePendingScaleCopies`).
  */
 export function markRemovedCopyNodes(doc: VersionDocument, entry: PendingScaleCopy): PendingScaleCopy {
   const subtest = findPendingCopyTarget(doc, entry);
@@ -278,15 +278,20 @@ export function markRemovedCopyNodes(doc: VersionDocument, entry: PendingScaleCo
   const activeOptions = activeItems.flatMap((item) => item.options.filter(isActiveDraftNode));
   let changed = false;
   const itemMap = entry.itemMap.map((mapping) => {
-    if (mapping.targetItemId !== null) return mapping;
-    const removed = !activeItems.some((item) => item.draftId === mapping.targetItemDraftId);
+    // Con id real se busca por id: una eliminación de un nodo ya guardado también cuenta.
+    const removed =
+      mapping.targetItemId !== null
+        ? !activeItems.some((item) => item.id === mapping.targetItemId)
+        : !activeItems.some((item) => item.draftId === mapping.targetItemDraftId);
     if (removed === mapping.removed) return mapping;
     changed = true;
     return { ...mapping, removed };
   });
   const optionMap = entry.optionMap.map((mapping) => {
-    if (mapping.targetOptionId !== null) return mapping;
-    const removed = !activeOptions.some((option) => option.draftId === mapping.targetOptionDraftId);
+    const removed =
+      mapping.targetOptionId !== null
+        ? !activeOptions.some((option) => option.id === mapping.targetOptionId)
+        : !activeOptions.some((option) => option.draftId === mapping.targetOptionDraftId);
     if (removed === mapping.removed) return mapping;
     changed = true;
     return { ...mapping, removed };

@@ -686,7 +686,7 @@ describe("copySubtestScaleConfiguration", () => {
         ],
       });
     const conflictMessage =
-      "El baremo «EXT-JOV» ya existe en esta versión con otro contenido: renómbralo o elimínalo y reintenta la copia.";
+      "El baremo «EXT-JOV» ya existe en esta versión con otro contenido: renómbralo en Baremos y reintenta la copia.";
 
     it("mismo código con un percentil distinto en un rango: conflicto sin escribir nada en ese baremo", async () => {
       const backend = targetWithExt();
@@ -703,6 +703,17 @@ describe("copySubtestScaleConfiguration", () => {
     it("mismo código con una categoría distinta: conflicto sin intentar insertar rangos", async () => {
       const backend = targetWithExt();
       backend.rangesByBaremo.set(951, [{ ...rangeWire(7, 951, 1, 0, 10), categoria: "Otra categoría" }]);
+
+      const result = await copySubtestScaleConfiguration(baseInput());
+
+      expect(result.complete).toBe(false);
+      expect(result.conflicts).toEqual([conflictMessage]);
+      expect(backend.calls.filter((call) => call === "POST range")).toEqual([]);
+    });
+
+    it("un rango igual con otro orden es conflicto: no se intenta insertar con un orden ocupado", async () => {
+      const backend = targetWithExt();
+      backend.rangesByBaremo.set(951, [{ ...rangeWire(7, 951, 1, 0, 10), orden: 2 }]);
 
       const result = await copySubtestScaleConfiguration(baseInput());
 

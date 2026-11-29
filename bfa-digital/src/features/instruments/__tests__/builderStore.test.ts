@@ -708,14 +708,23 @@ describe("builderStore", () => {
       useBuilderStore.getState().reconcilePendingScaleCopies(before);
       expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.map((o) => o.removed)).toEqual([false, false]);
 
-      // Una entrada ya resuelta (id real) no se recalcula.
+      // Una entrada ya resuelta (id real) se recalcula por id contra el documento enviado.
       useBuilderStore.getState().undo();
       useBuilderStore.getState().annotatePendingScaleCopyCodes(useBuilderStore.getState().document!);
-      useBuilderStore.getState().resolvePendingScaleCopyIds(reloadedDocument(imported, { subtest: 21, item: 31, options: [41, 42] }));
-      useBuilderStore.getState().reconcilePendingScaleCopies(useBuilderStore.getState().document!);
+      const saved = reloadedDocument(imported, { subtest: 21, item: 31, options: [41, 42] });
+      useBuilderStore.getState().resolvePendingScaleCopyIds(saved);
+      useBuilderStore.getState().reconcilePendingScaleCopies(saved);
       expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.map((o) => [o.targetOptionId, o.removed])).toEqual([
         [41, false],
         [42, false],
+      ]);
+
+      // Eliminar después una opción YA GUARDADA también la marca (no se reenvía su id a la matriz).
+      const withoutSecond = reloadedDocument(imported, { subtest: 21, item: 31, options: [41, 42], omitOption: 1 });
+      useBuilderStore.getState().reconcilePendingScaleCopies(withoutSecond);
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.map((o) => [o.targetOptionId, o.removed])).toEqual([
+        [41, false],
+        [42, true],
       ]);
     });
 
