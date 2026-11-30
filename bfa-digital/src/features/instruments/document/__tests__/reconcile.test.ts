@@ -197,6 +197,12 @@ describe("reconcileVersionDocumentThreeWay (F3-FIX-5)", () => {
       name: "Nombre enviado",
       description: "",
       normativeGroup: "General",
+      minAge: null,
+      maxAge: null,
+      sexId: null,
+      careerId: null,
+      validFrom: null,
+      validTo: null,
       ranges: [],
     });
 
@@ -209,6 +215,94 @@ describe("reconcileVersionDocumentThreeWay (F3-FIX-5)", () => {
       name: "Nombre editado después",
     });
     expect(result.sent.nodes[sentKey.baremo("bar-new")]).toBeUndefined();
+  });
+
+  it("F5: criterios normativos del baremo se concilian a tres vías como los demás escalares", () => {
+    const base = createCleanDocument();
+    const reducer = createDocumentReducer(makeDeterministicDraftIdFactory(150));
+
+    // 1. Solo mine cambia criterios (y quita uno): se conserva como cambio pendiente, sin conflicto
+    const baseWithCriteria = reducer(base, {
+      type: "UPDATE_BAREMO",
+      baremoDraftId: "bar-90",
+      patch: { minAge: 18, maxAge: 25, sexId: 2, validFrom: "2026-01-01" },
+    });
+    baseWithCriteria.baremos[0]!.status = "EXISTING";
+    const mineChange = reducer(baseWithCriteria, {
+      type: "UPDATE_BAREMO",
+      baremoDraftId: "bar-90",
+      patch: { minAge: 20, sexId: null },
+    });
+    const keep = reconcileVersionDocumentThreeWay({
+      base: baseWithCriteria,
+      mine: mineChange,
+      theirs: structuredClone(baseWithCriteria),
+    });
+    expect(keep.conflicts).toEqual([]);
+    expect(keep.document.baremos[0]).toMatchObject({
+      status: "UPDATED",
+      minAge: 20,
+      maxAge: 25,
+      sexId: null,
+      validFrom: "2026-01-01",
+    });
+
+    // 2. Ambos cambian el mismo criterio a valores distintos: conflicto
+    const theirsOther = structuredClone(baseWithCriteria);
+    theirsOther.baremos[0]!.minAge = 22;
+    const conflict = reconcileVersionDocumentThreeWay({
+      base: baseWithCriteria,
+      mine: mineChange,
+      theirs: theirsOther,
+    });
+    expect(conflict.conflicts.map((c) => c.kind)).toContain("baremo");
+
+    // 3. Ambos llegan al mismo valor: se adopta sin conflicto
+    const theirsSame = structuredClone(baseWithCriteria);
+    theirsSame.baremos[0]!.minAge = 20;
+    theirsSame.baremos[0]!.sexId = null;
+    const adopted = reconcileVersionDocumentThreeWay({
+      base: baseWithCriteria,
+      mine: mineChange,
+      theirs: theirsSame,
+    });
+    expect(adopted.conflicts).toEqual([]);
+    expect(adopted.document.baremos[0]).toMatchObject({
+      status: "EXISTING",
+      minAge: 20,
+      sexId: null,
+      maxAge: 25,
+    });
+  });
+
+  it("F5: cambiar la escala de un baremo persistido se concilia como cambio pendiente (sin conflicto ni duplicado)", () => {
+    const base = createCleanDocument();
+    const reducer = createDocumentReducer(makeDeterministicDraftIdFactory(160));
+    const mine = reducer(base, {
+      type: "UPDATE_BAREMO",
+      baremoDraftId: "bar-90",
+      patch: { dimensionId: 7 },
+    });
+
+    const result = reconcileVersionDocumentThreeWay({ base, mine, theirs: structuredClone(base) });
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.document.baremos).toHaveLength(1);
+    expect(result.document.baremos[0]).toMatchObject({ id: 90, status: "UPDATED", dimensionId: 7 });
+  });
+
+  it("F5: los criterios normativos forman parte de la firma canónica del baremo", () => {
+    const base = createCleanDocument().baremos[0]!;
+    for (const patch of [
+      { minAge: 18 },
+      { maxAge: 25 },
+      { sexId: 2 },
+      { careerId: 5 },
+      { validFrom: "2026-01-01" },
+      { validTo: "2026-12-31" },
+    ] satisfies Array<Partial<DocumentBaremo>>) {
+      expect(canonicalBaremo({ ...base, ...patch })).not.toBe(canonicalBaremo(base));
+    }
   });
 
   it("Hallazgo 4 (MEDIO): cambiar solo mayúsculas (BAR-GEN → bar-gen) se conserva como cambio pendiente real", () => {
@@ -243,6 +337,12 @@ describe("reconcileVersionDocumentThreeWay (F3-FIX-5)", () => {
       name,
       description: "",
       normativeGroup: "General",
+      minAge: null,
+      maxAge: null,
+      sexId: null,
+      careerId: null,
+      validFrom: null,
+      validTo: null,
       ranges: [],
     });
 
@@ -287,6 +387,12 @@ describe("reconcileVersionDocumentThreeWay (F3-FIX-5)", () => {
           name: "Sin código",
           description: "",
           normativeGroup: "",
+          minAge: null,
+          maxAge: null,
+          sexId: null,
+          careerId: null,
+          validFrom: null,
+          validTo: null,
           ranges: [],
         },
       ],
@@ -303,6 +409,12 @@ describe("reconcileVersionDocumentThreeWay (F3-FIX-5)", () => {
           name: "Otro",
           description: "",
           normativeGroup: "",
+          minAge: null,
+          maxAge: null,
+          sexId: null,
+          careerId: null,
+          validFrom: null,
+          validTo: null,
           ranges: [],
         },
       ],
@@ -330,6 +442,12 @@ describe("reconcileVersionDocumentThreeWay (F3-FIX-5)", () => {
           name: "Dup 1",
           description: "",
           normativeGroup: "",
+          minAge: null,
+          maxAge: null,
+          sexId: null,
+          careerId: null,
+          validFrom: null,
+          validTo: null,
           ranges: [],
         },
         {
@@ -341,6 +459,12 @@ describe("reconcileVersionDocumentThreeWay (F3-FIX-5)", () => {
           name: "Dup 2",
           description: "",
           normativeGroup: "",
+          minAge: null,
+          maxAge: null,
+          sexId: null,
+          careerId: null,
+          validFrom: null,
+          validTo: null,
           ranges: [],
         },
       ],
@@ -357,6 +481,12 @@ describe("reconcileVersionDocumentThreeWay (F3-FIX-5)", () => {
           name: "Dup 1",
           description: "",
           normativeGroup: "",
+          minAge: null,
+          maxAge: null,
+          sexId: null,
+          careerId: null,
+          validFrom: null,
+          validTo: null,
           ranges: [],
         },
       ],

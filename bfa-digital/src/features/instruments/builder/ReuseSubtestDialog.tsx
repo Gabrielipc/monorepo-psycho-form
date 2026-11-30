@@ -10,7 +10,7 @@ import type { SubtestCloneTemplate } from "../../../api/schemas/instruments";
 import { instrumentKeys, testsListQuery, versionsListQuery } from "../queries";
 
 export function ReuseSubtestDialog({ onImport, onClose }: {
-  onImport: (template: SubtestCloneTemplate) => void;
+  onImport: (template: SubtestCloneTemplate, source: { versionId: number; subtestId: number }) => void;
   onClose: () => void;
 }) {
   const [testId, setTestId] = useState(0);
@@ -32,7 +32,7 @@ export function ReuseSubtestDialog({ onImport, onClose }: {
     setError(undefined);
     try {
       const template = await getSubtestCloneTemplate(subtestId);
-      if (scope.isCurrent()) onImport(template);
+      if (scope.isCurrent()) onImport(template, { versionId, subtestId });
     } catch (cause) {
       if (scope.isCurrent()) setError(cause instanceof Error ? cause.message : "No se pudo importar el subtest.");
     } finally {
@@ -73,6 +73,10 @@ export function ReuseSubtestDialog({ onImport, onClose }: {
             {failed && <Button variant="link" onClick={() => void retry()}>Reintentar carga</Button>}
           </div>
         ))}
+        <p className="text-xs text-muted-foreground" data-testid="reuse-subtest-scope">
+          Se copian los ítems, opciones, imágenes y claves. Las escalas, la matriz opción-escala y los
+          baremos por escala del subtest se copiarán al guardar la versión.
+        </p>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onClose}>Cancelar</Button>

@@ -1,6 +1,10 @@
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+
+import { server } from "../../../../test/msw/server";
 
 import {
   documentReducer,
@@ -10,6 +14,58 @@ import {
   type VersionDocument,
 } from "../../document";
 import { BaremoEditor } from "../BaremoEditor";
+
+const API = "http://localhost:8080";
+const ok = <T,>(data: T) => ({
+  success: true,
+  data,
+  message: "OK",
+  error: null,
+  correlationId: "cid-test",
+});
+
+function makeDimensionWire(id: number, code: string, name: string, order: number, active = true) {
+  return {
+    id,
+    versionTestId: 10,
+    subtestId: null,
+    codigoDimension: code,
+    nombreDimension: name,
+    descripcion: null,
+    ordenPresentacion: order,
+    puntajeMinimo: null,
+    puntajeMaximo: null,
+    activa: active,
+  };
+}
+
+function useCatalogHandlers(
+  dimensions: ReturnType<typeof makeDimensionWire>[] = [],
+) {
+  server.use(
+    http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok(dimensions))),
+    http.get(`${API}/catalogos/sexos`, () =>
+      HttpResponse.json(
+        ok([
+          { id: 1, codigo: "F", nombre: "Femenino", estado: "ACTIVO" },
+          { id: 2, codigo: "M", nombre: "Masculino", estado: "ACTIVO" },
+        ]),
+      ),
+    ),
+    http.get(`${API}/catalogos/carreras`, () =>
+      HttpResponse.json(
+        ok([
+          { id: 5, codigoCarrera: "PSI", nombreCarrera: "Psicología", estado: "ACTIVO" },
+          { id: 6, codigoCarrera: "VIEJA", nombreCarrera: "Carrera antigua", estado: "INACTIVO" },
+        ]),
+      ),
+    ),
+  );
+}
+
+beforeEach(() => {
+  useCatalogHandlers();
+});
 
 function createTestDocument(baremos: DocumentBaremo[] = []): VersionDocument {
   return {
@@ -119,6 +175,12 @@ function makeLocalBaremo(overrides?: Partial<DocumentBaremo>): DocumentBaremo {
     name: "Baremo General",
     description: "Norma inicial",
     normativeGroup: "General",
+    minAge: null,
+    maxAge: null,
+    sexId: null,
+    careerId: null,
+    validFrom: null,
+    validTo: null,
     ranges: [],
     ...overrides,
   };
@@ -134,6 +196,12 @@ function makePersistedBaremo(overrides?: Partial<DocumentBaremo>): DocumentBarem
     name: "Baremo Guardado",
     description: "Publicado previamente en borrador",
     normativeGroup: "Universitarios",
+    minAge: null,
+    maxAge: null,
+    sexId: null,
+    careerId: null,
+    validFrom: null,
+    validTo: null,
     ranges: [
       {
         id: 901,
@@ -177,16 +245,22 @@ function BaremoEditorHarness({
     setDoc((prev) => documentReducer(prev, action));
   };
 
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  );
+
   return (
-    <BaremoEditor
-      document={doc}
-      selectedBaremoDraftId={selectedId}
-      validation={validation}
-      readOnly={readOnly}
-      canConfigureBaremos={canConfigureBaremos}
-      onSelectBaremo={setSelectedId}
-      onDispatch={handleDispatch}
-    />
+    <QueryClientProvider client={queryClient}>
+      <BaremoEditor
+        document={doc}
+        selectedBaremoDraftId={selectedId}
+        validation={validation}
+        readOnly={readOnly}
+        canConfigureBaremos={canConfigureBaremos}
+        onSelectBaremo={setSelectedId}
+        onDispatch={handleDispatch}
+      />
+    </QueryClientProvider>
   );
 }
 
@@ -501,16 +575,22 @@ describe("BaremoEditor & RangeTable", () => {
 
   it("bloquea toda edición y muestra Alert informativo cuando !canConfigureBaremos o readOnly", () => {
     const spy = vi.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const withClient = (node: React.ReactNode) => (
+      <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>
+    );
     const { rerender } = render(
-      <BaremoEditor
-        document={createTestDocument([makeLocalBaremo()])}
-        selectedBaremoDraftId="bar-local-1"
-        validation={validateVersionDocument(createTestDocument([makeLocalBaremo()]))}
-        readOnly={false}
-        canConfigureBaremos={false}
-        onSelectBaremo={vi.fn()}
-        onDispatch={spy}
-      />,
+      withClient(
+        <BaremoEditor
+          document={createTestDocument([makeLocalBaremo()])}
+          selectedBaremoDraftId="bar-local-1"
+          validation={validateVersionDocument(createTestDocument([makeLocalBaremo()]))}
+          readOnly={false}
+          canConfigureBaremos={false}
+          onSelectBaremo={vi.fn()}
+          onDispatch={spy}
+        />,
+      ),
     );
 
     const permissionAlert = screen.getByRole("alert");
@@ -545,15 +625,17 @@ describe("BaremoEditor & RangeTable", () => {
     ]);
 
     rerender(
-      <BaremoEditor
-        document={docWithRange}
-        selectedBaremoDraftId="bar-local-1"
-        validation={validateVersionDocument(docWithRange)}
-        readOnly={true}
-        canConfigureBaremos={true}
-        onSelectBaremo={vi.fn()}
-        onDispatch={spy}
-      />,
+      withClient(
+        <BaremoEditor
+          document={docWithRange}
+          selectedBaremoDraftId="bar-local-1"
+          validation={validateVersionDocument(docWithRange)}
+          readOnly={true}
+          canConfigureBaremos={true}
+          onSelectBaremo={vi.fn()}
+          onDispatch={spy}
+        />,
+      ),
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent(/solo lectura/i);
@@ -562,5 +644,151 @@ describe("BaremoEditor & RangeTable", () => {
     expect(screen.getByRole("button", { name: "Eliminar rango Medio" })).toBeDisabled();
     expect(screen.getByLabelText("Categoría rango 1")).toBeDisabled();
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("edita escala y criterios normativos (UPDATE_BAREMO) con 'Total de la versión' y 'Cualquiera' = null", async () => {
+    useCatalogHandlers([
+      makeDimensionWire(7, "ANS", "Ansiedad", 1),
+      makeDimensionWire(8, "DEP", "Depresión", 2),
+      makeDimensionWire(9, "OLD", "Escala vieja", 3, false),
+    ]);
+    const dispatched: DocumentAction[] = [];
+    render(
+      <BaremoEditorHarness
+        initialDoc={createTestDocument([makeLocalBaremo()])}
+        initialSelectedId="bar-local-1"
+        onActionSpy={(action) => dispatched.push(action)}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "Al calificar se usa el baremo más específico que aplica al participante (edad, sexo, carrera y fecha).",
+      ),
+    ).toBeInTheDocument();
+
+    const scale = screen.getByLabelText("Escala");
+    await waitFor(() =>
+      expect(within(scale).getByRole("option", { name: "ANS — Ansiedad" })).toBeInTheDocument(),
+    );
+    // Solo escalas activas
+    expect(within(scale).queryByRole("option", { name: /Escala vieja/ })).not.toBeInTheDocument();
+    expect(within(scale).getByRole("option", { name: "Total de la versión" })).toBeInTheDocument();
+    expect(scale).toHaveValue("");
+
+    fireEvent.change(scale, { target: { value: "8" } });
+    expect(dispatched.at(-1)).toMatchObject({ type: "UPDATE_BAREMO", patch: { dimensionId: 8 } });
+    expect(scale).toHaveValue("8");
+    fireEvent.change(scale, { target: { value: "" } });
+    expect(dispatched.at(-1)).toMatchObject({ type: "UPDATE_BAREMO", patch: { dimensionId: null } });
+
+    fireEvent.change(screen.getByLabelText("Edad mínima"), { target: { value: "18" } });
+    expect(dispatched.at(-1)).toMatchObject({ patch: { minAge: 18 } });
+    fireEvent.change(screen.getByLabelText("Edad máxima"), { target: { value: "25" } });
+    expect(dispatched.at(-1)).toMatchObject({ patch: { maxAge: 25 } });
+    fireEvent.change(screen.getByLabelText("Edad máxima"), { target: { value: "" } });
+    expect(dispatched.at(-1)).toMatchObject({ patch: { maxAge: null } });
+
+    await waitFor(() =>
+      expect(within(screen.getByLabelText("Sexo")).getByRole("option", { name: "Femenino" })).toBeInTheDocument(),
+    );
+    const sex = screen.getByLabelText("Sexo");
+    expect(within(sex).getByRole("option", { name: "Cualquiera" })).toBeInTheDocument();
+    fireEvent.change(sex, { target: { value: "2" } });
+    expect(dispatched.at(-1)).toMatchObject({ patch: { sexId: 2 } });
+    fireEvent.change(sex, { target: { value: "" } });
+    expect(dispatched.at(-1)).toMatchObject({ patch: { sexId: null } });
+
+    await waitFor(() =>
+      expect(within(screen.getByLabelText("Carrera")).getByRole("option", { name: "Psicología" })).toBeInTheDocument(),
+    );
+    const career = screen.getByLabelText("Carrera");
+    // Carreras inactivas no se ofrecen salvo que sean el valor actual
+    expect(within(career).queryByRole("option", { name: "Carrera antigua" })).not.toBeInTheDocument();
+    fireEvent.change(career, { target: { value: "5" } });
+    expect(dispatched.at(-1)).toMatchObject({ patch: { careerId: 5 } });
+
+    fireEvent.change(screen.getByLabelText("Vigente desde"), { target: { value: "2026-01-15" } });
+    expect(dispatched.at(-1)).toMatchObject({ patch: { validFrom: "2026-01-15" } });
+    fireEvent.change(screen.getByLabelText("Vigente hasta"), { target: { value: "2026-12-31" } });
+    expect(dispatched.at(-1)).toMatchObject({ patch: { validTo: "2026-12-31" } });
+    fireEvent.change(screen.getByLabelText("Vigente hasta"), { target: { value: "" } });
+    expect(dispatched.at(-1)).toMatchObject({ patch: { validTo: null } });
+  });
+
+  it("muestra la escala inactiva o desconocida a la que apunta el baremo y la conserva como valor", async () => {
+    useCatalogHandlers([
+      makeDimensionWire(7, "ANS", "Ansiedad", 1),
+      makeDimensionWire(9, "OLD", "Escala vieja", 3, false),
+    ]);
+    render(
+      <BaremoEditorHarness
+        initialDoc={createTestDocument([makePersistedBaremo({ dimensionId: 9 })])}
+        initialSelectedId="bar-persisted-1"
+      />,
+    );
+    const scale = screen.getByLabelText("Escala");
+    await waitFor(() =>
+      expect(within(scale).getByRole("option", { name: "OLD — Escala vieja (inactiva)" })).toBeInTheDocument(),
+    );
+    expect(scale).toHaveValue("9");
+  });
+
+  it("conserva una escala desconocida mientras no hay datos y marca la edad/vigencia inválidas", async () => {
+    render(
+      <BaremoEditorHarness
+        initialDoc={createTestDocument([
+          makeLocalBaremo({
+            dimensionId: 99,
+            minAge: 30,
+            maxAge: 20,
+            validFrom: "2026-12-01",
+            validTo: "2026-01-01",
+          }),
+        ])}
+        initialSelectedId="bar-local-1"
+      />,
+    );
+    const scale = screen.getByLabelText("Escala");
+    expect(within(scale).getByRole("option", { name: "Escala #99 (no disponible)" })).toBeInTheDocument();
+    expect(scale).toHaveValue("99");
+    expect(
+      screen.getByText("La edad mínima no puede ser mayor que la edad máxima."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("La fecha de inicio de vigencia no puede ser posterior a la de fin."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Edad mínima")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Vigente desde")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("alerta cuando una edad queda fuera de 0–120 y deshabilita escala y criterios en solo lectura", () => {
+    const { unmount } = render(
+      <BaremoEditorHarness
+        initialDoc={createTestDocument([makeLocalBaremo({ minAge: 130 })])}
+        initialSelectedId="bar-local-1"
+      />,
+    );
+    expect(screen.getByText("Las edades deben ser números enteros entre 0 y 120.")).toBeInTheDocument();
+    unmount();
+
+    render(
+      <BaremoEditorHarness
+        initialDoc={createTestDocument([makeLocalBaremo()])}
+        initialSelectedId="bar-local-1"
+        readOnly
+      />,
+    );
+    for (const label of [
+      "Escala",
+      "Edad mínima",
+      "Edad máxima",
+      "Sexo",
+      "Carrera",
+      "Vigente desde",
+      "Vigente hasta",
+    ]) {
+      expect(screen.getByLabelText(label)).toBeDisabled();
+    }
   });
 });

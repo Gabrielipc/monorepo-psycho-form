@@ -18,6 +18,7 @@ const STRATEGIES: ScoringStrategy[] = [
     requiresManualReview: false,
     allowsBaremo: true,
     createdAt: "2026-01-01T00:00:00.000Z",
+    implemented: true,
   },
   {
     id: 2,
@@ -29,6 +30,7 @@ const STRATEGIES: ScoringStrategy[] = [
     requiresManualReview: false,
     allowsBaremo: true,
     createdAt: "2026-01-01T00:00:00.000Z",
+    implemented: true,
   },
 ];
 
@@ -363,5 +365,87 @@ describe("SubtestPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /IT-1/i }));
     expect(onSelectItem).toHaveBeenCalledWith("item-30");
+  });
+});
+
+describe("estrategias sin implementación y estrategia informativa por subtest", () => {
+  const STRATEGIES_WITH_UNIMPLEMENTED: ScoringStrategy[] = [
+    STRATEGIES[0]!,
+    { ...STRATEGIES[1]!, id: 3, code: "LIKERT_ESCALA", name: "Likert", implemented: false },
+  ];
+
+  it("VersionMetaPanel deshabilita las estrategias sin implementación y las rotula", () => {
+    const doc = createCleanDocument();
+    render(
+      <VersionMetaPanel
+        document={doc}
+        validation={validateVersionDocument(doc)}
+        readOnly={false}
+        canEdit={true}
+        canConfigureScoring={true}
+        strategies={STRATEGIES_WITH_UNIMPLEMENTED}
+        onDispatch={vi.fn()}
+      />,
+    );
+
+    const select = screen.getByLabelText(/Estrategia de calificación/i);
+    const unimplemented = within(select).getByRole("option", {
+      name: "Likert (LIKERT_ESCALA) — sin implementación",
+    });
+    expect(unimplemented).toBeDisabled();
+    expect(within(select).getByRole("option", { name: "Clave Simple (CLAVE_SIMPLE)" })).toBeEnabled();
+  });
+
+  it("VersionMetaPanel mantiene habilitada la estrategia actual aunque no tenga implementación", () => {
+    const doc = createCleanDocument();
+    doc.version.strategyId = 3;
+    const validation = validateVersionDocument(doc, {
+      strategy: { code: "LIKERT_ESCALA", strategyType: "LIKERT_ESCALA", implemented: false },
+    });
+    render(
+      <VersionMetaPanel
+        document={doc}
+        validation={validation}
+        readOnly={false}
+        canEdit={true}
+        canConfigureScoring={true}
+        strategies={STRATEGIES_WITH_UNIMPLEMENTED}
+        onDispatch={vi.fn()}
+      />,
+    );
+
+    const select = screen.getByLabelText(/Estrategia de calificación/i) as HTMLSelectElement;
+    const current = within(select).getByRole("option", {
+      name: "Likert (LIKERT_ESCALA) — sin implementación",
+    });
+    expect(current).toBeEnabled();
+    expect(select.value).toBe("3");
+    expect(screen.getByText(/todavía no tiene implementación/)).toBeInTheDocument();
+  });
+
+  it("SubtestPanel rotula el selector como informativo y explica que se usa la estrategia de la versión", () => {
+    const doc = createCleanDocument();
+    const subtest = doc.subtests[0]!;
+    render(
+      <SubtestPanel
+        document={doc}
+        subtest={subtest}
+        validation={validateVersionDocument(doc)}
+        readOnly={false}
+        canEdit={true}
+        canConfigureScoring={true}
+        strategies={STRATEGIES}
+        scoringRules={SCORING_RULES}
+        onDispatch={vi.fn()}
+        onSelectItem={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText("Estrategia del subtest (informativa)")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "La calificación usa la estrategia de la versión. Este valor solo se guarda como referencia.",
+      ),
+    ).toBeInTheDocument();
   });
 });

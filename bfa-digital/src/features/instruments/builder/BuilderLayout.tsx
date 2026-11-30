@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import {
   ChevronLeft,
@@ -15,9 +15,9 @@ import { Alert, AlertDescription, AlertTitle } from "../../../app/components/ui/
 import { Button } from "../../../app/components/ui/button";
 import { ConfirmDialog } from "../../../app/components/ui/confirm-dialog";
 import { StatusBadge } from "../../../app/components/ui/status-badge";
-import { captureAccountScope } from "../../../store/accountScope";
+import { captureAccountScope, type AccountScope } from "../../../store/accountScope";
 import { BaremoEditor } from "../baremos/BaremoEditor";
-import { useBuilderStore } from "../builderStore";
+import { buildPendingScaleCopy, findPendingCopyTarget, useBuilderStore } from "../builderStore";
 import {
   collectPendingImageUploads,
   createDefaultDraftId,
@@ -27,6 +27,7 @@ import {
   validateVersionDocument,
   type DocumentConflictNode,
   type UncertainImageResolutionChoice,
+  type VersionDocument,
 } from "../document";
 import {
   OrderCollisionError,
@@ -37,12 +38,18 @@ import {
 import { useApproveVersion, usePublishVersion, useSaveVersionDocument } from "../mutations";
 import { useInstrumentPermissions } from "../permissions";
 import { PreviewRunner } from "../preview/PreviewRunner";
-import { useScoringStrategies, versionDocumentQuery } from "../queries";
+import { instrumentKeys, useScoringStrategies, versionDocumentQuery } from "../queries";
 import { ItemEditor } from "./ItemEditor";
 import { OutlineTree } from "./OutlineTree";
 import { ProblemsPanel } from "./ProblemsPanel";
 import { PublishDialog, type VersionTransition } from "./PublishDialog";
 import { ReuseSubtestDialog } from "./ReuseSubtestDialog";
+import {
+  copySubtestScaleConfiguration,
+  DimensionsPanel,
+  OptionScoreMatrix,
+  RuleParametersEditor,
+} from "../scoring-config";
 import { SubtestPanel } from "./SubtestPanel";
 import { VersionMetaPanel } from "./VersionMetaPanel";
 
@@ -69,9 +76,15 @@ export function BuilderLayout({
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   const [conflicts, setConflicts] = useState<DocumentConflictNode[]>([]);
+  const [copyingScales, setCopyingScales] = useState(false);
+  const [discardCopyOpen, setDiscardCopyOpen] = useState(false);
+  /** Conflictos y errores del último intento de copia: visibles hasta el siguiente intento. */
+  const [copyIssues, setCopyIssues] = useState<string[]>([]);
+  const queryClient = useQueryClient();
   const working = useRef(false);
   const leaving = useRef(false);
-  const pending = saveMutation.isPending || approveMutation.isPending || publishMutation.isPending;
+  const pending =
+    saveMutation.isPending || approveMutation.isPending || publishMutation.isPending || copyingScales;
   const doc = store.versionId === versionId ? store.document : null;
   const dirty = doc !== null && isDocumentDirty(doc);
   const initialized = useRef(false);
@@ -145,9 +158,22 @@ export function BuilderLayout({
   }
 
   const readOnly = pending || doc.version.status !== "BORRADOR" || loaded.data?.version.status !== "BORRADOR";
+  const versionStrategy = strategies.data?.find((entry) => entry.id === doc.version.strategyId);
+  const pendingCopySubtestDraftIds = store.pendingScaleCopies.flatMap((entry) => {
+    const target = findPendingCopyTarget(doc, entry);
+    return target ? [target.draftId] : [];
+  });
   const validation = validateVersionDocument(doc, {
     hasUnsavedChanges: dirty,
+    pendingScaleCopySubtestDraftIds: pendingCopySubtestDraftIds,
     hasActiveScoringRules: loaded.data?.hasActiveScoringRules ?? false,
+    strategy: versionStrategy
+      ? {
+          code: versionStrategy.code,
+          strategyType: versionStrategy.strategyType,
+          implemented: versionStrategy.implemented,
+        }
+      : null,
   });
   const selected = store.selectedNode;
   const subtest = selected.kind === "subtest" || selected.kind === "item"
@@ -172,6 +198,14 @@ export function BuilderLayout({
     isReconciliationPending &&
     !readOnly &&
     (permissions.canEdit || permissions.canConfigureBaremos);
+  const hasSavedPendingCopies =
+    !readOnly &&
+    !dirty &&
+    store.pendingScaleCopies.some((entry) => {
+      const target = findPendingCopyTarget(doc, entry);
+      return target !== undefined && target.id !== null;
+    });
+  const canRetryScaleCopies = hasSavedPendingCopies && permissions.canConfigureScoring;
   const dispatch = store.dispatch;
 
   function resolveUncertainImage(
@@ -224,6 +258,128 @@ export function BuilderLayout({
     }
   }
 
+  /**
+   * Copia escalas, matriz y baremos por escala de los subtests reutilizados, ya con ids reales.
+   * Devuelve el resumen (con advertencias) y los problemas (errores y conflictos): una copia solo
+   * deja de estar pendiente si terminó completa; si no, queda para reintentar.
+   */
+  async function runPendingScaleCopies(
+    freshDoc: VersionDocument,
+    scope: AccountScope,
+  ): Promise<{ summary: string[]; failures: string[] }> {
+    const summary: string[] = [];
+    const failures: string[] = [];
+    // Resolver aquí también permite completar el mapeo en un reintento con el documento limpio.
+    useBuilderStore.getState().resolvePendingScaleCopyIds(freshDoc);
+    const entries = [...useBuilderStore.getState().pendingScaleCopies];
+    if (entries.length === 0) {
+      setCopyIssues([]);
+      return { summary, failures };
+    }
+    setCopyingScales(true);
+    let attempted = false;
+    try {
+      for (const entry of entries) {
+        const target = findPendingCopyTarget(freshDoc, entry);
+        if (!target || target.id === null) {
+          failures.push(
+            "No se pudo identificar el subtest copiado en la versión guardada: guarda de nuevo la versión para completar la copia de escalas.",
+          );
+          continue;
+        }
+        attempted = true;
+        const label = target.name || target.code;
+        try {
+          const result = await copySubtestScaleConfiguration({
+            sourceVersionId: entry.sourceVersionId,
+            sourceSubtestId: entry.sourceSubtestId,
+            targetVersionId: versionId,
+            targetSubtestId: target.id,
+            targetSubtestLabel: label,
+            itemMap: entry.itemMap,
+            optionMap: entry.optionMap,
+            strategyId: freshDoc.version.strategyId,
+            canConfigureScoring: permissions.canConfigureScoring,
+            canConfigureBaremos: permissions.canConfigureBaremos,
+            scope,
+          });
+          if (!scope.isCurrent()) return { summary, failures };
+          if (result.complete) {
+            useBuilderStore.getState().removePendingScaleCopy(entry.targetSubtestDraftId);
+          }
+          summary.push(
+            `Subtest «${label}»: ${result.createdDimensions} escala(s) nueva(s), ${result.copiedRules} regla(s) con ${result.copiedRows} fila(s) de matriz y ${result.copiedBaremos} baremo(s) por escala copiados.`,
+          );
+          if (result.warnings.length > 0) {
+            summary.push(`Advertencias: ${result.warnings.join(" ")}`);
+          }
+          for (const message of result.errors) {
+            failures.push(`No se pudieron copiar las escalas del subtest «${label}»: ${message}.`);
+          }
+          for (const message of result.conflicts) {
+            failures.push(`Copia de escalas incompleta en el subtest «${label}»: ${message}`);
+          }
+          void queryClient.invalidateQueries({ queryKey: instrumentKeys.scoringRules(target.id) });
+        } catch (cause) {
+          if (!scope.isCurrent()) return { summary, failures };
+          failures.push(
+            `No se pudieron copiar las escalas del subtest «${label}»: ${
+              cause instanceof Error ? cause.message : "error desconocido"
+            }.`,
+          );
+        }
+      }
+      if (attempted) {
+        void queryClient.invalidateQueries({ queryKey: instrumentKeys.dimensions(versionId) });
+        void queryClient.invalidateQueries({ queryKey: instrumentKeys.baremos(versionId) });
+        // Los baremos creados por API entran al borrador recargando el servidor. Se reemplazan
+        // documento y línea base a la vez (como «Descartar»), así que no quedan como cambios
+        // locales ni se duplican en el siguiente guardado. Con ediciones locales en curso no se
+        // sustituye nada: el efecto de carga las respeta y el próximo guardado recarga igualmente.
+        const reloaded = await loaded.refetch();
+        if (!scope.isCurrent()) return { summary, failures };
+        const current = useBuilderStore.getState();
+        if (reloaded.isSuccess) {
+          if (current.document && !isDocumentDirty(current.document) && !current.reconciliationPending) {
+            current.commitSaved(reloaded.data.document);
+          }
+        } else {
+          failures.push("No se pudo recargar la versión; recarga la página para ver los baremos copiados.");
+        }
+      }
+    } finally {
+      setCopyingScales(false);
+    }
+    setCopyIssues(failures);
+    return { summary, failures };
+  }
+
+  async function retryScaleCopies() {
+    const current = useBuilderStore.getState().document;
+    if (!current || working.current) return;
+    const scope = captureAccountScope();
+    working.current = true;
+    setError(undefined);
+    setMessage(undefined);
+    try {
+      const { summary } = await runPendingScaleCopies(current, scope);
+      if (!scope.isCurrent()) return;
+      if (summary.length > 0) setMessage(summary.join(" "));
+    } finally {
+      working.current = false;
+    }
+  }
+
+  function discardPendingScaleCopies() {
+    const current = useBuilderStore.getState();
+    if (!current.document) return;
+    for (const entry of current.pendingScaleCopies) {
+      current.removePendingScaleCopy(entry.targetSubtestDraftId);
+    }
+    setCopyIssues([]);
+    setMessage("Copia de escalas descartada: el subtest quedó sin escalas, matriz ni baremos copiados.");
+  }
+
   async function save() {
     if (!doc || (!canSave && !canRetryReconciliation) || working.current) return;
     const scope = captureAccountScope();
@@ -232,6 +388,10 @@ export function BuilderLayout({
     setMessage(undefined);
     setConflicts([]);
     const previousPartial = partialSave;
+    // Se anotan los códigos actuales de subtest, ítems y opciones sobre el MISMO documento que se
+    // envía: son los que el backend persistirá y permiten resolver los ids reales en el documento
+    // recargado (los snapshots de guardado no traen ids de ítems ni de opciones).
+    useBuilderStore.getState().annotatePendingScaleCopyCodes(doc);
     try {
       const fresh = await saveMutation.mutateAsync({
         document: doc,
@@ -256,14 +416,26 @@ export function BuilderLayout({
                 ...(snapshot.sent !== undefined ? { sent: snapshot.sent } : {}),
               },
             );
+            // El snapshot sí trae el id del subtest: se conserva por si el guardado queda parcial.
+            useBuilderStore.getState().capturePendingScaleCopyIds(snapshot.document);
           }
         },
         permissions,
       });
       if (scope.isCurrent()) {
+        // Solo tras un guardado exitoso se consolidan las omisiones intencionales (ítems/opciones que
+        // el usuario eliminó) y se descartan los pendientes cuyo subtest ya no está en el borrador:
+        // si el guardado falla, la marca no cambia y deshacer la eliminación sigue siendo posible.
+        useBuilderStore.getState().reconcilePendingScaleCopies(doc);
+        // Antes de commitSaved (que descarta pendientes sin subtest): ids reales por código anotado.
+        useBuilderStore.getState().resolvePendingScaleCopyIds(fresh.document);
         store.commitSaved(fresh.document);
         setConflicts([]);
         setMessage("Versión guardada.");
+        const { summary } = await runPendingScaleCopies(fresh.document, scope);
+        if (scope.isCurrent() && summary.length > 0) {
+          setMessage(`Versión guardada. ${summary.join(" ")}`);
+        }
       }
     } catch (cause) {
       if (!scope.isCurrent()) return;
@@ -429,6 +601,33 @@ export function BuilderLayout({
         </div>
       )}
       {message && <p role="status" className="text-sm">{message}</p>}
+      {copyIssues.length > 0 && (
+        <Alert role="alert" className="border-status-danger-border bg-status-danger-bg text-status-danger-fg">
+          <AlertTitle>La copia de escalas no se completó</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4">
+              {copyIssues.map((issue) => <li key={issue}>{issue}</li>)}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+      {hasSavedPendingCopies && (
+        <div className="flex flex-wrap gap-4">
+          {canRetryScaleCopies && (
+            <Button variant="link" className="h-auto p-0" disabled={pending} onClick={() => void retryScaleCopies()}>
+              Reintentar copia de escalas
+            </Button>
+          )}
+          <Button
+            variant="link"
+            className="h-auto p-0 text-destructive"
+            disabled={pending}
+            onClick={() => setDiscardCopyOpen(true)}
+          >
+            Descartar copia pendiente
+          </Button>
+        </div>
+      )}
       {dirty && !validation.canSave && (
         <Alert role="alert" className="border-status-danger-border bg-status-danger-bg text-status-danger-fg">
           <AlertTitle>No se puede guardar mientras existan conflictos de validación</AlertTitle>
@@ -624,6 +823,13 @@ export function BuilderLayout({
                 </>
               )}
 
+              {selected.kind === "dimensions" && (
+                <>
+                  <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="font-medium text-foreground">Escalas</span>
+                </>
+              )}
+
               {selected.kind === "baremos" && (
                 <>
                   <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
@@ -736,6 +942,31 @@ export function BuilderLayout({
               onSelectItem={(itemDraftId) => store.selectNode({ kind: "item", subtestDraftId: subtest.draftId, itemDraftId })}
             />
           )}
+          {selected.kind === "subtest" && subtest && (
+            <>
+              <OptionScoreMatrix
+                key={`matrix-${subtest.draftId}`}
+                document={doc}
+                subtest={subtest}
+                readOnly={readOnly}
+                canConfigureScoring={permissions.canConfigureScoring}
+                strategyType={versionStrategy?.strategyType}
+              />
+              <RuleParametersEditor
+                key={`rules-${subtest.draftId}`}
+                subtest={subtest}
+                readOnly={readOnly}
+                canConfigureScoring={permissions.canConfigureScoring}
+              />
+            </>
+          )}
+          {selected.kind === "dimensions" && (
+            <DimensionsPanel
+              document={doc}
+              readOnly={readOnly}
+              canConfigureScoring={permissions.canConfigureScoring}
+            />
+          )}
           {item && subtest && (
             <ItemEditor
               {...copyOptions}
@@ -793,7 +1024,7 @@ export function BuilderLayout({
       {reuseOpen && (
         <ReuseSubtestDialog
           onClose={() => setReuseOpen(false)}
-          onImport={(template) => {
+          onImport={(template, source) => {
             if (readOnly || !permissions.canEdit) return;
             dispatch({
               type: "IMPORT_SUBTEST_CLONE",
@@ -802,7 +1033,11 @@ export function BuilderLayout({
               },
             });
             const imported = useBuilderStore.getState().document?.subtests.at(-1);
-            if (imported) store.selectNode({ kind: "subtest", subtestDraftId: imported.draftId });
+            if (imported) {
+              store.selectNode({ kind: "subtest", subtestDraftId: imported.draftId });
+              // Mapa de identidad ítem/opción de origen ↔ borrador, antes de cualquier edición.
+              store.addPendingScaleCopy(buildPendingScaleCopy(imported, template, source));
+            }
             setReuseOpen(false);
           }}
         />
@@ -831,6 +1066,15 @@ export function BuilderLayout({
           leaving.current = true;
           navigation.proceed();
         }}
+      />
+      <ConfirmDialog
+        open={discardCopyOpen}
+        onOpenChange={setDiscardCopyOpen}
+        tone="danger"
+        title="Descartar copia pendiente"
+        description="El subtest reutilizado se quedará sin las escalas, la matriz opción-escala y los baremos que faltaban por copiar. Podrás configurarlos manualmente."
+        confirmLabel="Descartar copia"
+        onConfirm={discardPendingScaleCopies}
       />
       <ConfirmDialog
         open={discardOpen}

@@ -266,3 +266,17 @@ describe("buildCloneConfiguration", () => {
     expect(pass2.subtests[0]?.items?.[0]?.answerKey?.ruleId).toBe(777);
   });
 });
+
+describe("baremos y configuración (F5)", () => {
+  it("editar escala o criterios de un baremo no genera nodos en el diff de configuración, pero sí lo marca como pendiente", () => {
+    const reducer = createDocumentReducer(makeDeterministicDraftIdFactory(700));
+    const doc = reducer(createCleanDocument(), {
+      type: "UPDATE_BAREMO",
+      baremoDraftId: "bar-90",
+      patch: { dimensionId: 7, minAge: 18, sexId: 2, validFrom: "2026-01-01" },
+    });
+
+    expect(buildConfigurationDiff(doc)).toEqual({ subtests: [] });
+    expect(doc.dirtyNodeIds).toContain("baremo:bar-90");
+  });
+});

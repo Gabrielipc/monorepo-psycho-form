@@ -14,6 +14,13 @@ import {
   type BaremoRangePayload,
   BaremoRangeWireSchema,
   BaremoWireSchema,
+  type Dimension,
+  DimensionListWireSchema,
+  type DimensionPatchPayload,
+  DimensionPatchRequestSchema,
+  type DimensionPayload,
+  DimensionRequestSchema,
+  DimensionWireSchema,
   type Item,
   type ItemImage,
   ItemImageListWireSchema,
@@ -25,6 +32,10 @@ import {
   OptionListWireSchema,
   type OptionPayload,
   OptionWireSchema,
+  type OptionScore,
+  OptionScoreListWireSchema,
+  type OptionScoresPayload,
+  OptionScoresRequestSchema,
   type ScoringRule,
   ScoringRuleListWireSchema,
   type ScoringRulePayload,
@@ -102,6 +113,12 @@ export async function updateVersion(versionId: number, payload: VersionPayload):
 export async function approveVersion(versionId: number): Promise<TestVersion> {
   const res = await staffClient.post<ApiEnvelope<unknown>>(`/test-versions/${versionId}/approve`);
   return parseOrThrow(TestVersionWireSchema, unwrap(res), "POST /test-versions/{id}/approve");
+}
+
+/** Devuelve a BORRADOR una versión APROBADO para poder corregirla. */
+export async function returnVersionToDraft(versionId: number): Promise<TestVersion> {
+  const res = await staffClient.post<ApiEnvelope<unknown>>(`/test-versions/${versionId}/return-to-draft`);
+  return parseOrThrow(TestVersionWireSchema, unwrap(res), "POST /test-versions/{id}/return-to-draft");
 }
 
 export async function publishVersion(versionId: number): Promise<TestVersion> {
@@ -295,4 +312,43 @@ export async function createBaremoRange(baremoId: number, payload: BaremoRangePa
 export async function updateBaremoRange(rangeId: number, payload: BaremoRangePayload): Promise<BaremoRange> {
   const res = await staffClient.patch<ApiEnvelope<unknown>>(`/baremo-ranges/${rangeId}`, payload);
   return parseOrThrow(BaremoRangeWireSchema, unwrap(res), "PATCH /baremo-ranges/{id}");
+}
+
+// ---------------------------------------------------------------------------
+// Dimensiones de resultado (escalas) y matriz opción-dimensión
+// ---------------------------------------------------------------------------
+
+export async function listDimensions(versionId: number): Promise<Dimension[]> {
+  const res = await staffClient.get<ApiEnvelope<unknown>>(`/test-versions/${versionId}/dimensions`);
+  return parseOrThrow(DimensionListWireSchema, unwrap(res), "GET /test-versions/{id}/dimensions");
+}
+
+export async function createDimension(versionId: number, payload: DimensionPayload): Promise<Dimension> {
+  const valid = parseOrThrow(DimensionRequestSchema, payload, "request");
+  const res = await staffClient.post<ApiEnvelope<unknown>>(`/test-versions/${versionId}/dimensions`, valid);
+  return parseOrThrow(DimensionWireSchema, unwrap(res), "POST /test-versions/{id}/dimensions");
+}
+
+export async function updateDimension(dimensionId: number, payload: DimensionPatchPayload): Promise<Dimension> {
+  const valid = parseOrThrow(DimensionPatchRequestSchema, payload, "request");
+  const res = await staffClient.patch<ApiEnvelope<unknown>>(`/dimensions/${dimensionId}`, valid);
+  return parseOrThrow(DimensionWireSchema, unwrap(res), "PATCH /dimensions/{id}");
+}
+
+/** Responde 409 si la dimensión está referenciada; en ese caso hay que desactivarla. */
+export async function deleteDimension(dimensionId: number): Promise<void> {
+  const res = await staffClient.delete<ApiEnvelope<unknown>>(`/dimensions/${dimensionId}`);
+  parseOrThrow(EmptyResponseSchema, unwrap(res), "DELETE /dimensions/{id}");
+}
+
+export async function listOptionScores(ruleId: number): Promise<OptionScore[]> {
+  const res = await staffClient.get<ApiEnvelope<unknown>>(`/scoring-rules/${ruleId}/option-scores`);
+  return parseOrThrow(OptionScoreListWireSchema, unwrap(res), "GET /scoring-rules/{id}/option-scores");
+}
+
+/** Reemplaza el conjunto completo de filas de la regla; una lista vacía la vacía. */
+export async function replaceOptionScores(ruleId: number, payload: OptionScoresPayload): Promise<OptionScore[]> {
+  const valid = parseOrThrow(OptionScoresRequestSchema, payload, "request");
+  const res = await staffClient.put<ApiEnvelope<unknown>>(`/scoring-rules/${ruleId}/option-scores`, valid);
+  return parseOrThrow(OptionScoreListWireSchema, unwrap(res), "PUT /scoring-rules/{id}/option-scores");
 }

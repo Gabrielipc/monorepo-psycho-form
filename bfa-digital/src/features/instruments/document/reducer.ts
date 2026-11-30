@@ -90,6 +90,12 @@ export interface AddBaremoInput {
   name?: string;
   description?: string;
   normativeGroup?: string;
+  minAge?: number | null;
+  maxAge?: number | null;
+  sexId?: number | null;
+  careerId?: number | null;
+  validFrom?: string | null;
+  validTo?: string | null;
 }
 
 export interface AddBaremoRangeInput {
@@ -303,7 +309,20 @@ export type DocumentAction =
       type: "UPDATE_BAREMO";
       baremoDraftId: string;
       patch: Partial<
-        Pick<DocumentBaremo, "dimensionId" | "code" | "name" | "description" | "normativeGroup">
+        Pick<
+          DocumentBaremo,
+          | "dimensionId"
+          | "code"
+          | "name"
+          | "description"
+          | "normativeGroup"
+          | "minAge"
+          | "maxAge"
+          | "sexId"
+          | "careerId"
+          | "validFrom"
+          | "validTo"
+        >
       >;
     }
   | { type: "DELETE_BAREMO"; baremoDraftId: string }
@@ -1361,6 +1380,12 @@ export function documentReducer(
         name: input.name ?? `Baremo ${activeCount}`,
         description: input.description ?? "",
         normativeGroup: input.normativeGroup ?? "General",
+        minAge: input.minAge ?? null,
+        maxAge: input.maxAge ?? null,
+        sexId: input.sexId ?? null,
+        careerId: input.careerId ?? null,
+        validFrom: input.validFrom ?? null,
+        validTo: input.validTo ?? null,
         ranges: [],
       };
       return withDirtyNodes({ ...doc, baremos: [...doc.baremos, newBaremo] });

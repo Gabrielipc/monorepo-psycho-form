@@ -279,8 +279,14 @@ export function OptionList({
                       role="radio"
                       aria-checked={correct}
                       aria-label={`Marcar opción ${opt.code} como correcta`}
-                      title={correct ? "Clave correcta" : "Marcar como correcta"}
-                      disabled={!canEditKey}
+                      title={
+                        opt.persistedInactive === true
+                          ? "Opción inactiva: no puede ser la correcta"
+                          : correct
+                            ? "Clave correcta"
+                            : "Marcar como correcta"
+                      }
+                      disabled={!canEditKey || opt.persistedInactive === true}
                       onClick={() =>
                         onDispatch({
                           type: "SET_CORRECT_OPTION",
@@ -335,6 +341,10 @@ export function OptionList({
                       }
                     />
                   </div>
+
+                  {opt.persistedInactive === true && (
+                    <span className="shrink-0 text-xs text-muted-foreground">(inactiva)</span>
+                  )}
 
                   <div className="min-w-[9rem] flex-1">
                     <Label htmlFor={textInputId} className="sr-only">

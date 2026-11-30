@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { SubtestCloneTemplate } from "../../api/schemas/instruments";
 import { registerAccountReset } from "../../store/accountReset";
 import { useStaffAuth } from "../../store/staffAuth";
 import type { SaveStepId } from "./document/adapters";
@@ -23,6 +24,7 @@ import {
   isActiveDraftNode,
   type DocumentImage,
   type DocumentNodeRef,
+  type DocumentSubtest,
   type VersionDocument,
 } from "./document/types";
 
@@ -56,6 +58,264 @@ interface PersistedDraftPayload {
   reconciliationPending?: boolean;
   partialSave?: PersistedPartialSaveInfo | null;
   sent?: SentSnapshot;
+  /** Copias de escalas pendientes: viajan con el autoguardado (misma clave por usuario y versión). */
+  pendingScaleCopies?: PendingScaleCopy[];
+}
+
+/** Ítem importado: ítem de origen ↔ ítem del borrador (draftId) y, tras guardar, su id real. */
+export interface PendingItemMapEntry {
+  sourceItemId: number;
+  targetItemDraftId: string;
+  /** Id real; se captura al guardar (onStepCommitted). null mientras no se conozca. */
+  targetItemId: number | null;
+  /** Código del ítem anotado justo antes de guardar: con él se localiza el nodo persistido. */
+  targetItemCode: string | null;
+  /** El usuario eliminó el ítem del borrador: se omiten sus filas con advertencia. */
+  removed: boolean;
+}
+
+export interface PendingOptionMapEntry {
+  sourceOptionId: number;
+  targetOptionDraftId: string;
+  targetOptionId: number | null;
+  /** Códigos de la opción y de su ítem anotados justo antes de guardar. */
+  targetOptionCode: string | null;
+  targetOptionItemCode: string | null;
+  removed: boolean;
+}
+
+/**
+ * Copia de escalas, matriz y baremos por escala de un subtest reutilizado, pendiente del guardado.
+ * El mapeo de ítems y opciones es por identidad (draftId del borrador), nunca por código: el usuario
+ * puede renombrar códigos antes de guardar.
+ */
+export interface PendingScaleCopy {
+  targetSubtestDraftId: string;
+  /** Id real del subtest; se captura al guardar. */
+  targetSubtestId: number | null;
+  /** Código del subtest anotado justo antes de guardar. */
+  targetSubtestCode: string | null;
+  sourceSubtestId: number;
+  sourceVersionId: number;
+  itemMap: PendingItemMapEntry[];
+  optionMap: PendingOptionMapEntry[];
+}
+
+/**
+ * Construye el pendiente justo después de importar (antes de cualquier edición): el reducer deja en
+ * cada nodo clonado `sourceId` con el id de origen, que identifica ítem/opción de forma inequívoca.
+ */
+export function buildPendingScaleCopy(
+  imported: DocumentSubtest,
+  template: SubtestCloneTemplate,
+  source: { versionId: number; subtestId: number },
+): PendingScaleCopy {
+  const itemMap: PendingItemMapEntry[] = [];
+  const optionMap: PendingOptionMapEntry[] = [];
+  for (const templateItem of template.items) {
+    const item = imported.items.find((entry) => entry.sourceId === templateItem.sourceItemId);
+    if (!item) continue;
+    itemMap.push({
+      sourceItemId: templateItem.sourceItemId,
+      targetItemDraftId: item.draftId,
+      targetItemId: null,
+      targetItemCode: null,
+      removed: false,
+    });
+    for (const templateOption of templateItem.options) {
+      const option = item.options.find((entry) => entry.sourceId === templateOption.sourceOptionId);
+      if (!option) continue;
+      optionMap.push({
+        sourceOptionId: templateOption.sourceOptionId,
+        targetOptionDraftId: option.draftId,
+        targetOptionId: null,
+        targetOptionCode: null,
+        targetOptionItemCode: null,
+        removed: false,
+      });
+    }
+  }
+  return {
+    targetSubtestDraftId: imported.draftId,
+    targetSubtestId: null,
+    targetSubtestCode: null,
+    sourceSubtestId: source.subtestId,
+    sourceVersionId: source.versionId,
+    itemMap,
+    optionMap,
+  };
+}
+
+/** Subtest activo del documento al que apunta una copia pendiente: por draftId o por id real. */
+export function findPendingCopyTarget(
+  doc: VersionDocument,
+  entry: PendingScaleCopy,
+): VersionDocument["subtests"][number] | undefined {
+  const active = doc.subtests.filter(isActiveDraftNode);
+  return (
+    active.find((subtest) => subtest.draftId === entry.targetSubtestDraftId) ??
+    (entry.targetSubtestId !== null
+      ? active.find((subtest) => subtest.id === entry.targetSubtestId)
+      : undefined)
+  );
+}
+
+/** Captura el id real del subtest (los snapshots de guardado lo traen; los de ítems y opciones no). */
+export function captureCopySubtestId(doc: VersionDocument, entry: PendingScaleCopy): PendingScaleCopy {
+  if (entry.targetSubtestId !== null) return entry;
+  const subtest = findPendingCopyTarget(doc, entry);
+  return subtest && subtest.id !== null ? { ...entry, targetSubtestId: subtest.id } : entry;
+}
+
+/**
+ * Anota los códigos actuales (trim) del subtest y de los ítems/opciones mapeados, localizándolos por
+ * draftId (o por id real ya conocido) en el documento que se va a enviar. Son los códigos con los que
+ * el backend persistirá esos nodos (la validación garantiza su unicidad), y permiten resolver los
+ * ids reales en el documento recargado, donde los draftIds del cliente ya no existen.
+ */
+export function annotateCopyCodes(doc: VersionDocument, entry: PendingScaleCopy): PendingScaleCopy {
+  const subtest = findPendingCopyTarget(doc, entry);
+  if (!subtest) return entry;
+  const items = subtest.items.filter(isActiveDraftNode);
+  let changed = false;
+  const subtestCode = subtest.code.trim();
+  if (subtestCode !== entry.targetSubtestCode) changed = true;
+  const itemMap = entry.itemMap.map((mapping) => {
+    if (mapping.removed) return mapping;
+    const item = items.find(
+      (candidate) =>
+        candidate.draftId === mapping.targetItemDraftId ||
+        (mapping.targetItemId !== null && candidate.id === mapping.targetItemId),
+    );
+    if (!item || item.code.trim() === mapping.targetItemCode) return mapping;
+    changed = true;
+    return { ...mapping, targetItemCode: item.code.trim() };
+  });
+  const optionMap = entry.optionMap.map((mapping) => {
+    if (mapping.removed) return mapping;
+    for (const item of items) {
+      const option = item.options
+        .filter(isActiveDraftNode)
+        .find(
+          (candidate) =>
+            candidate.draftId === mapping.targetOptionDraftId ||
+            (mapping.targetOptionId !== null && candidate.id === mapping.targetOptionId),
+        );
+      if (!option) continue;
+      const optionCode = option.code.trim();
+      const itemCode = item.code.trim();
+      if (optionCode === mapping.targetOptionCode && itemCode === mapping.targetOptionItemCode) {
+        return mapping;
+      }
+      changed = true;
+      return { ...mapping, targetOptionCode: optionCode, targetOptionItemCode: itemCode };
+    }
+    return mapping;
+  });
+  return changed ? { ...entry, targetSubtestCode: subtestCode, itemMap, optionMap } : entry;
+}
+
+/**
+ * Resuelve los ids reales en un documento recargado del servidor usando los códigos anotados antes
+ * de guardar: subtest por id (si ya se conocía) o por código; ítem por código dentro del subtest;
+ * opción por código dentro de su ítem. Lo que no aparece queda sin id (conflicto de reanudación).
+ */
+export function resolveCopyIds(doc: VersionDocument, entry: PendingScaleCopy): PendingScaleCopy {
+  const active = doc.subtests.filter(isActiveDraftNode);
+  const persisted = active.filter((candidate) => candidate.id !== null);
+  const subtest =
+    (entry.targetSubtestId !== null
+      ? persisted.find((candidate) => candidate.id === entry.targetSubtestId)
+      : undefined) ??
+    (entry.targetSubtestCode !== null
+      ? persisted.find((candidate) => codeKey(candidate.code) === codeKey(entry.targetSubtestCode!))
+      : undefined);
+  if (!subtest) return entry;
+  const items = subtest.items.filter((item) => isActiveDraftNode(item) && item.id !== null);
+  let changed = false;
+  const itemMap = entry.itemMap.map((mapping) => {
+    if (mapping.removed || mapping.targetItemId !== null || mapping.targetItemCode === null) return mapping;
+    const item = items.find((candidate) => codeKey(candidate.code) === codeKey(mapping.targetItemCode!));
+    if (!item) return mapping;
+    changed = true;
+    return { ...mapping, targetItemId: item.id };
+  });
+  const optionMap = entry.optionMap.map((mapping) => {
+    if (
+      mapping.removed ||
+      mapping.targetOptionId !== null ||
+      mapping.targetOptionCode === null ||
+      mapping.targetOptionItemCode === null
+    ) {
+      return mapping;
+    }
+    const item = items.find((candidate) => codeKey(candidate.code) === codeKey(mapping.targetOptionItemCode!));
+    const option = item?.options.find(
+      (candidate) =>
+        isActiveDraftNode(candidate) &&
+        candidate.id !== null &&
+        codeKey(candidate.code) === codeKey(mapping.targetOptionCode!),
+    );
+    if (!option) return mapping;
+    changed = true;
+    return { ...mapping, targetOptionId: option.id };
+  });
+  const targetSubtestId = subtest.id;
+  if (targetSubtestId !== entry.targetSubtestId) changed = true;
+  return changed ? { ...entry, targetSubtestId, itemMap, optionMap } : entry;
+}
+
+/**
+ * Recalcula la marca `removed` (omisión intencional) de los ítems/opciones mapeados según el
+ * documento enviado a guardar: sin existir activos (por draftId del cliente) quedan marcados; si
+ * existen vuelven a normal (deshacer una eliminación). Las entradas ya resueltas se buscan por su id
+ * real. Debe aplicarse solo tras un guardado exitoso (ver `reconcilePendingScaleCopies`).
+ */
+export function markRemovedCopyNodes(doc: VersionDocument, entry: PendingScaleCopy): PendingScaleCopy {
+  const subtest = findPendingCopyTarget(doc, entry);
+  if (!subtest) return entry;
+  const activeItems = subtest.items.filter(isActiveDraftNode);
+  const activeOptions = activeItems.flatMap((item) => item.options.filter(isActiveDraftNode));
+  let changed = false;
+  const itemMap = entry.itemMap.map((mapping) => {
+    // Con id real se busca por id: una eliminación de un nodo ya guardado también cuenta.
+    const removed =
+      mapping.targetItemId !== null
+        ? !activeItems.some((item) => item.id === mapping.targetItemId)
+        : !activeItems.some((item) => item.draftId === mapping.targetItemDraftId);
+    if (removed === mapping.removed) return mapping;
+    changed = true;
+    return { ...mapping, removed };
+  });
+  const optionMap = entry.optionMap.map((mapping) => {
+    const removed =
+      mapping.targetOptionId !== null
+        ? !activeOptions.some((option) => option.id === mapping.targetOptionId)
+        : !activeOptions.some((option) => option.draftId === mapping.targetOptionDraftId);
+    if (removed === mapping.removed) return mapping;
+    changed = true;
+    return { ...mapping, removed };
+  });
+  return changed ? { ...entry, itemMap, optionMap } : entry;
+}
+
+function isValidPendingScaleCopy(value: unknown): value is PendingScaleCopy {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as Partial<PendingScaleCopy>;
+  return (
+    typeof entry.targetSubtestDraftId === "string" &&
+    (entry.targetSubtestId === null || typeof entry.targetSubtestId === "number") &&
+    typeof entry.sourceSubtestId === "number" &&
+    typeof entry.sourceVersionId === "number" &&
+    Array.isArray(entry.itemMap) &&
+    Array.isArray(entry.optionMap)
+  );
+}
+
+/** Descarta los pendientes cuyo subtest destino ya no existe en el documento. */
+function pruneOrphanCopies(doc: VersionDocument | null, entries: PendingScaleCopy[]): PendingScaleCopy[] {
+  if (!doc) return [];
+  return entries.filter((entry) => findPendingCopyTarget(doc, entry) !== undefined);
 }
 
 export interface BuilderState {
@@ -72,6 +332,24 @@ export interface BuilderState {
   reconciliationPending: boolean;
   partialSave: PersistedPartialSaveInfo | null;
   sent: SentSnapshot;
+  /**
+   * Copias de escalas pendientes. Se persisten con el autoguardado (misma entrada de sessionStorage
+   * por usuario y versión), también cuando el documento está limpio pero la copia sigue incompleta.
+   */
+  pendingScaleCopies: PendingScaleCopy[];
+  addPendingScaleCopy: (entry: PendingScaleCopy) => void;
+  removePendingScaleCopy: (targetSubtestDraftId: string) => void;
+  /** Guarda el id real del subtest que ya trae un snapshot de guardado (guardados parciales). */
+  capturePendingScaleCopyIds: (doc: VersionDocument) => void;
+  /** Anota los códigos actuales de subtest, ítems y opciones del documento que se va a guardar. */
+  annotatePendingScaleCopyCodes: (doc: VersionDocument) => void;
+  /** Resuelve ids reales de subtest, ítems y opciones en un documento recargado del servidor. */
+  resolvePendingScaleCopyIds: (doc: VersionDocument) => void;
+  /**
+   * Descarta pendientes huérfanos y recalcula los nodos eliminados según el documento enviado. Llamar
+   * solo tras un guardado exitoso: si el guardado falla, la marca no debe cambiar.
+   */
+  reconcilePendingScaleCopies: (doc: VersionDocument) => void;
   initDocument: (serverDoc: VersionDocument) => void;
   dispatch: (action: DocumentAction) => void;
   undo: () => void;
@@ -137,6 +415,7 @@ function writeAutosave(
   reconciliationPending?: boolean,
   partialSave?: PersistedPartialSaveInfo | null,
   sent?: SentSnapshot,
+  pendingScaleCopies?: readonly PendingScaleCopy[],
 ): string | null {
   if (!userId) return null;
   const savedAt = new Date().toISOString();
@@ -153,6 +432,9 @@ function writeAutosave(
     ...(reconciliationPending ? { reconciliationPending: true } : {}),
     ...(partialSave ? { partialSave } : {}),
     ...(hasSent ? { sent } : {}),
+    ...(pendingScaleCopies && pendingScaleCopies.length > 0
+      ? { pendingScaleCopies: [...pendingScaleCopies] }
+      : {}),
   };
   try {
     sessionStorage.setItem(
@@ -211,6 +493,9 @@ function readRestoredAutosave(
   reconciliationPending?: boolean;
   partialSave?: PersistedPartialSaveInfo | null;
   sent?: SentSnapshot;
+  pendingScaleCopies: PendingScaleCopy[];
+  /** Documento limpio: solo se restauran las copias pendientes, no el documento. */
+  pendingOnly: boolean;
 } | null {
   if (!userId) return null;
   try {
@@ -226,9 +511,20 @@ function readRestoredAutosave(
     ) {
       return null;
     }
+    const pendingScaleCopies = Array.isArray(parsed.pendingScaleCopies)
+      ? parsed.pendingScaleCopies.filter(isValidPendingScaleCopy)
+      : [];
     if (!isDocumentDirty(parsed.document) && !parsed.reconciliationPending) {
-      removeAutosave(userId, versionId);
-      return null;
+      if (pendingScaleCopies.length === 0) {
+        removeAutosave(userId, versionId);
+        return null;
+      }
+      return {
+        document: sanitizeRestoredDocument(parsed.document),
+        savedAt: null,
+        pendingScaleCopies,
+        pendingOnly: true,
+      };
     }
     const restoredBaseline =
       parsed.serverBaseline && parsed.serverBaseline.version?.versionId === versionId
@@ -242,6 +538,8 @@ function readRestoredAutosave(
       partialSave: isValidPartialSaveInfo(parsed.partialSave) ? parsed.partialSave : null,
       sent: isSentSnapshot(parsed.sent) ? cloneSentSnapshot(parsed.sent) : undefined,
       savedAt: typeof parsed.savedAt === "string" ? parsed.savedAt : null,
+      pendingScaleCopies,
+      pendingOnly: false,
     };
   } catch {
     return null;
@@ -273,6 +571,9 @@ function reconcileSelectedNode(doc: VersionDocument | null, ref: DocumentNodeRef
       );
       return itemExists ? ref : { kind: "subtest", subtestDraftId: subtest.draftId };
     }
+
+    case "dimensions":
+      return ref;
 
     case "baremos": {
       if (!ref.baremoDraftId) return ref;
@@ -355,6 +656,9 @@ function remapSelectedNodeAfterSave(
       return { kind: "subtest", subtestDraftId: freshSubtest.draftId };
     }
 
+    case "dimensions":
+      return ref;
+
     case "baremos": {
       if (!ref.baremoDraftId) return ref;
       const direct = freshDoc.baremos.find(
@@ -385,12 +689,14 @@ function syncAutosaveForDocument(
   reconciliationPending?: boolean,
   partialSave?: PersistedPartialSaveInfo | null,
   sent?: SentSnapshot,
+  pendingScaleCopies?: readonly PendingScaleCopy[],
 ): { autosaveSavedAt: string | null } {
   if (doc.version.status !== "BORRADOR") {
     removeAutosave(userId, doc.version.versionId);
     return { autosaveSavedAt: null };
   }
-  if (isDocumentDirty(doc) || reconciliationPending) {
+  const hasPendingCopies = (pendingScaleCopies?.length ?? 0) > 0;
+  if (isDocumentDirty(doc) || reconciliationPending || hasPendingCopies) {
     const savedAt = writeAutosave(
       userId,
       doc,
@@ -399,11 +705,41 @@ function syncAutosaveForDocument(
       reconciliationPending,
       partialSave,
       sent,
+      pendingScaleCopies,
     );
     return { autosaveSavedAt: savedAt };
   }
   removeAutosave(userId, doc.version.versionId);
   return { autosaveSavedAt: null };
+}
+
+/** Reescribe (o borra) la entrada de autosave para reflejar los pendientes actuales. */
+function persistPendingScaleCopies(state: BuilderState): void {
+  const doc = state.document;
+  if (!doc) return;
+  syncAutosaveForDocument(
+    getCurrentUserId(),
+    doc,
+    state.serverBaseline,
+    state.baselineSignature,
+    state.reconciliationPending,
+    state.partialSave,
+    state.sent,
+    state.pendingScaleCopies,
+  );
+}
+
+/** Aplica una transformación a cada pendiente; solo escribe (y persiste) si algo cambió. */
+function applyToPendingCopies(
+  get: () => BuilderState,
+  set: (partial: Partial<BuilderState>) => void,
+  transform: (entry: PendingScaleCopy) => PendingScaleCopy,
+): void {
+  const current = get().pendingScaleCopies;
+  const next = current.map(transform);
+  if (next.every((entry, index) => entry === current[index])) return;
+  set({ pendingScaleCopies: next });
+  persistPendingScaleCopies(get());
 }
 
 export const useBuilderStore = create<BuilderState>()((set, get) => ({
@@ -420,6 +756,56 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
   reconciliationPending: false,
   partialSave: null,
   sent: createEmptySentSnapshot(),
+  pendingScaleCopies: [],
+
+  addPendingScaleCopy: (entry) => {
+    set((state) => ({
+      pendingScaleCopies: [
+        ...state.pendingScaleCopies.filter(
+          (existing) => existing.targetSubtestDraftId !== entry.targetSubtestDraftId,
+        ),
+        entry,
+      ],
+    }));
+    persistPendingScaleCopies(get());
+  },
+
+  removePendingScaleCopy: (targetSubtestDraftId) => {
+    set((state) => ({
+      pendingScaleCopies: state.pendingScaleCopies.filter(
+        (existing) => existing.targetSubtestDraftId !== targetSubtestDraftId,
+      ),
+    }));
+    persistPendingScaleCopies(get());
+  },
+
+  capturePendingScaleCopyIds: (doc) => {
+    applyToPendingCopies(get, set, (entry) => captureCopySubtestId(doc, entry));
+  },
+
+  annotatePendingScaleCopyCodes: (doc) => {
+    applyToPendingCopies(get, set, (entry) => annotateCopyCodes(doc, entry));
+  },
+
+  resolvePendingScaleCopyIds: (doc) => {
+    applyToPendingCopies(get, set, (entry) => resolveCopyIds(doc, entry));
+  },
+
+  reconcilePendingScaleCopies: (doc) => {
+    const state = get();
+    const next = pruneOrphanCopies(
+      doc,
+      state.pendingScaleCopies.map((entry) => markRemovedCopyNodes(doc, entry)),
+    );
+    if (
+      next.length === state.pendingScaleCopies.length &&
+      next.every((entry, index) => entry === state.pendingScaleCopies[index])
+    ) {
+      return;
+    }
+    set({ pendingScaleCopies: next });
+    persistPendingScaleCopies(get());
+  },
 
   initDocument: (serverDoc) => {
     const userId = getCurrentUserId();
@@ -436,6 +822,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
         partialSave: null,
         sent: createEmptySentSnapshot(),
         selectedNode: DEFAULT_SELECTED_NODE,
+        pendingScaleCopies: [],
         past: [],
         future: [],
         pendingFiles: {},
@@ -446,6 +833,29 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
     }
 
     const restored = readRestoredAutosave(userId, serverDoc.version.versionId);
+    if (restored?.pendingOnly) {
+      // Documento limpio con copias de escalas incompletas: se carga el servidor y se restauran solo
+      // los pendientes cuyo subtest sigue existiendo.
+      const pendingScaleCopies = pruneOrphanCopies(serverDoc, restored.pendingScaleCopies);
+      set({
+        versionId: serverDoc.version.versionId,
+        document: serverDoc,
+        serverBaseline: serverDoc,
+        baselineSignature: documentSignature(serverDoc),
+        reconciliationPending: false,
+        partialSave: null,
+        sent: createEmptySentSnapshot(),
+        selectedNode: DEFAULT_SELECTED_NODE,
+        pendingScaleCopies,
+        past: [],
+        future: [],
+        pendingFiles: {},
+        autosaveRestored: false,
+        autosaveSavedAt: null,
+      });
+      persistPendingScaleCopies(get());
+      return;
+    }
     if (restored) {
       set({
         versionId: serverDoc.version.versionId,
@@ -456,6 +866,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
         partialSave: restored.partialSave ?? null,
         sent: restored.sent ?? createEmptySentSnapshot(),
         selectedNode: DEFAULT_SELECTED_NODE,
+        pendingScaleCopies: pruneOrphanCopies(restored.document, restored.pendingScaleCopies),
         past: [],
         future: [],
         pendingFiles: {},
@@ -474,6 +885,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       partialSave: null,
       sent: createEmptySentSnapshot(),
       selectedNode: DEFAULT_SELECTED_NODE,
+      pendingScaleCopies: [],
       past: [],
       future: [],
       pendingFiles: {},
@@ -500,6 +912,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       state.reconciliationPending,
       state.partialSave,
       state.sent,
+      state.pendingScaleCopies,
     );
 
     set({
@@ -528,6 +941,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       state.reconciliationPending,
       state.partialSave,
       state.sent,
+      state.pendingScaleCopies,
     );
 
     set({
@@ -556,6 +970,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       state.reconciliationPending,
       state.partialSave,
       state.sent,
+      state.pendingScaleCopies,
     );
 
     set({
@@ -632,12 +1047,14 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       partialSave: null,
       sent: createEmptySentSnapshot(),
       selectedNode: reconcileSelectedNode(baseline, state.selectedNode),
+      pendingScaleCopies: pruneOrphanCopies(baseline, state.pendingScaleCopies),
       past: [],
       future: [],
       pendingFiles: {},
       autosaveRestored: false,
       autosaveSavedAt: null,
     });
+    persistPendingScaleCopies(get());
   },
 
   reconcilePartialSave: (reconciledDoc, reconciledBaseline, reconciledBaselineSignature, options) => {
@@ -682,6 +1099,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       nextReconciliationPending,
       nextPartialSave,
       nextSent,
+      state.pendingScaleCopies,
     );
 
     set({
@@ -739,6 +1157,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
         true,
         nextPartialSave,
         state.sent,
+        state.pendingScaleCopies,
       );
       set({
         reconciliationPending: true,
@@ -790,6 +1209,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       state.reconciliationPending,
       nextPartialSave,
       nextSent,
+      state.pendingScaleCopies,
     );
 
     set({
@@ -823,6 +1243,9 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       state.selectedNode,
     );
 
+    const sameVersion =
+      state.versionId === null || state.versionId === freshServerDoc.version.versionId;
+
     set({
       versionId: freshServerDoc.version.versionId,
       document: freshServerDoc,
@@ -831,6 +1254,11 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       reconciliationPending: false,
       partialSave: null,
       sent: createEmptySentSnapshot(),
+      // Tras guardar, los pendientes ya conocen los ids reales (se encuentran por id); los que
+      // apuntan a un subtest que no existe en el servidor (p. ej. «Descartar cambios») se descartan.
+      pendingScaleCopies: sameVersion
+        ? pruneOrphanCopies(freshServerDoc, state.pendingScaleCopies)
+        : [],
       selectedNode: remappedSelection,
       past: [],
       future: [],
@@ -838,6 +1266,8 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       autosaveRestored: false,
       autosaveSavedAt: null,
     });
+    // Las copias incompletas sobreviven al guardado: se vuelven a persistir con el documento limpio.
+    persistPendingScaleCopies(get());
   },
 
   reset: () => {
@@ -850,6 +1280,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       reconciliationPending: false,
       partialSave: null,
       sent: createEmptySentSnapshot(),
+      pendingScaleCopies: [],
       selectedNode: DEFAULT_SELECTED_NODE,
       past: [],
       future: [],

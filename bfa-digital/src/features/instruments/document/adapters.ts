@@ -2,16 +2,20 @@ import { staffClient } from "../../../api/client";
 import {
   createBaremo,
   createBaremoRange,
+  createDimension,
   createScoringRule,
   createVersion,
   deleteItemImage,
   getSubtestCloneTemplate,
   listBaremoRanges,
   listBaremos,
+  listDimensions,
+  listOptionScores,
   listScoringRules,
   listSubtests,
   listTests,
   listVersions,
+  replaceOptionScores,
   saveVersionConfiguration,
   updateBaremo,
   updateBaremoRange,
@@ -29,7 +33,10 @@ import { parseOrThrow } from "../../../api/schemas/parse";
 import type {
   BaremoPayload,
   BaremoRangePayload,
+  Dimension,
   ItemDraft,
+  OptionScore,
+  OptionScoreRowPayload,
   ScoringRule,
   Subtest,
   SubtestCloneTemplate,
@@ -211,11 +218,28 @@ export interface CloneBaremoPlanItem {
   reason: string;
 }
 
+/** Fila de la matriz opción-dimensión de una regla OPCION_DIMENSION que no puede copiarse. */
+export interface CloneOptionScorePlanItem {
+  subtestDraftId: string;
+  subtestCode: string;
+  subtestName: string;
+  ruleId: number;
+  optionId: number;
+  dimensionId: number;
+  reason: string;
+}
+
 export interface VersionClonePlan {
   sourceLoaded: LoadedVersionDocument;
   copiableRules: CloneRulePlanItem[];
   omittedRules: CloneRulePlanItem[];
   omittedAnswerKeyCount: number;
+  /** Escalas (dimensiones de resultado) de la versión origen; se copian a la versión destino. */
+  sourceDimensions: Dimension[];
+  /** Matriz opción-dimensión de las reglas OPCION_DIMENSION copiables, por id de regla origen. */
+  optionScoresByRuleId: Record<number, OptionScore[]>;
+  /** Filas de matriz que no se copiarán (opción o escala sin correspondencia). */
+  omittedOptionScores: CloneOptionScorePlanItem[];
   copiableBaremos: DocumentBaremo[];
   omittedBaremos: CloneBaremoPlanItem[];
   hasOmissions: boolean;
@@ -260,7 +284,7 @@ export class IncompleteVersionCloneError extends Error {
   }
 }
 
-const normalizeCode = (value: string): string => value.trim().toUpperCase();
+export const normalizeCode = (value: string): string => value.trim().toUpperCase();
 
 async function resolveTestAndVersion(
   versionId: number,
@@ -394,6 +418,7 @@ export async function loadVersionDocument(
         text: tplOpt.text ?? "",
         order: tplOpt.order,
         ordinalValue: tplOpt.ordinalValue,
+        ...(tplOpt.status === "INACTIVO" ? { persistedInactive: true } : {}),
         images: tplOpt.images.map((img, idx) => mapTemplateImage(img, idx)),
       }));
 
@@ -489,6 +514,12 @@ export async function loadVersionDocument(
       name: baremo.name,
       description: baremo.description ?? "",
       normativeGroup: baremo.normativeGroup ?? "",
+      minAge: baremo.minAgeCriteria,
+      maxAge: baremo.maxAgeCriteria,
+      sexId: baremo.sexCriteriaId,
+      careerId: baremo.careerCriteriaId,
+      validFrom: baremo.validFrom,
+      validTo: baremo.validTo,
       ranges,
     };
   }).sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
@@ -813,6 +844,48 @@ function applyUploadedImageToBaseline(
   };
 }
 
+const NORMATIVE_CRITERIA_KEYS = [
+  "minAge",
+  "maxAge",
+  "sexId",
+  "careerId",
+  "validFrom",
+  "validTo",
+] as const satisfies ReadonlyArray<keyof DocumentBaremo & keyof BaremoPayload>;
+
+/**
+ * Criterios normativos del request de baremo.
+ * - POST (`persisted === undefined`): solo los criterios con valor.
+ * - PATCH: el backend conserva el valor cuando llega null, así que si algún criterio pasó de un
+ *   valor a null (o no se conoce lo persistido) se envía `clearNormativeCriteria: true` junto con
+ *   TODOS los criterios actuales no nulos (el backend limpia los seis y luego aplica los no nulos).
+ */
+function buildNormativeCriteriaPayload(
+  baremo: DocumentBaremo,
+  persisted: DocumentBaremo | null | undefined,
+): Pick<BaremoPayload, (typeof NORMATIVE_CRITERIA_KEYS)[number] | "clearNormativeCriteria"> {
+  const payload: Pick<
+    BaremoPayload,
+    (typeof NORMATIVE_CRITERIA_KEYS)[number] | "clearNormativeCriteria"
+  > = {};
+  for (const key of NORMATIVE_CRITERIA_KEYS) {
+    const value = baremo[key];
+    if (value !== null) {
+      (payload as Record<string, unknown>)[key] = value;
+    }
+  }
+  if (persisted !== undefined) {
+    const clearedCriterion =
+      persisted === null
+        ? NORMATIVE_CRITERIA_KEYS.some((key) => baremo[key] === null)
+        : NORMATIVE_CRITERIA_KEYS.some((key) => persisted[key] !== null && baremo[key] === null);
+    if (clearedCriterion) {
+      payload.clearNormativeCriteria = true;
+    }
+  }
+  return payload;
+}
+
 function applyBaremoToBaseline(
   baseline: VersionDocument,
   baremo: DocumentBaremo,
@@ -836,6 +909,12 @@ function applyBaremoToBaseline(
         name: baremo.name.trim(),
         description: baremo.description.trim() ? baremo.description : "",
         normativeGroup: baremo.normativeGroup.trim() ? baremo.normativeGroup : "",
+        minAge: baremo.minAge,
+        maxAge: baremo.maxAge,
+        sexId: baremo.sexId,
+        careerId: baremo.careerId,
+        validFrom: baremo.validFrom,
+        validTo: baremo.validTo,
       };
     }
     return existing;
@@ -851,6 +930,12 @@ function applyBaremoToBaseline(
       name: baremo.name.trim(),
       description: baremo.description.trim() ? baremo.description : "",
       normativeGroup: baremo.normativeGroup.trim() ? baremo.normativeGroup : "",
+      minAge: baremo.minAge,
+      maxAge: baremo.maxAge,
+      sexId: baremo.sexId,
+      careerId: baremo.careerId,
+      validFrom: baremo.validFrom,
+      validTo: baremo.validTo,
       ranges: [],
     });
   }
@@ -1774,6 +1859,10 @@ export async function saveVersionDocument(
       for (const baremo of dirtyActiveBaremos) {
         scope?.assertCurrent();
 
+        const persistedBaremo =
+          baremo.id === null
+            ? undefined
+            : (workingBaseline?.baremos.find((b) => b.id === baremo.id) ?? null);
         const baremoPayload: BaremoPayload = {
           versionId,
           dimensionId: baremo.dimensionId,
@@ -1781,6 +1870,7 @@ export async function saveVersionDocument(
           name: baremo.name.trim(),
           description: baremo.description.trim() ? baremo.description : null,
           normativeGroup: baremo.normativeGroup.trim() ? baremo.normativeGroup : null,
+          ...buildNormativeCriteriaPayload(baremo, persistedBaremo),
         };
 
         let baremoId: number;
@@ -1997,9 +2087,6 @@ function getUncopiableRuleReason(
   if (!rule.active) {
     return "La regla está inactiva y el endpoint disponible solo crea reglas activas.";
   }
-  if (rule.ruleType === "OPCION_DIMENSION") {
-    return "Las reglas OPCION_DIMENSION dependen de la matriz opción-dimensión (opcion_puntaje_dimension), sin endpoints disponibles para copiarla.";
-  }
   if (rule.ruleType === "RUBRICA") {
     return "Las reglas RUBRICA dependen de rúbricas, criterios y niveles sin endpoints disponibles para copiarlos.";
   }
@@ -2067,6 +2154,33 @@ export function getVersionClonePlanSignature(
           }))
           .sort((a, b) => a.ruleId - b.ruleId || a.subtestCode.localeCompare(b.subtestCode)),
         omittedAnswerKeyCount: plan.omittedAnswerKeyCount,
+        dimensions: [...plan.sourceDimensions]
+          .map((d) => [
+            d.id,
+            normalizeCode(d.code),
+            d.name,
+            d.description ?? "",
+            d.subtestId,
+            d.order,
+            d.minScore,
+            d.maxScore,
+            d.active,
+          ])
+          .sort((a, b) => (a[0] as number) - (b[0] as number)),
+        optionScores: Object.entries(plan.optionScoresByRuleId)
+          .map(([ruleId, rows]) => [
+            Number(ruleId),
+            [...rows]
+              .sort((a, b) => a.optionId - b.optionId || a.dimensionId - b.dimensionId)
+              .map((r) => [r.optionId, r.dimensionId, r.score, r.weight, r.active]),
+          ])
+          .sort((a, b) => (a[0] as number) - (b[0] as number)),
+        omittedOptionScores: plan.omittedOptionScores.map((o) => [
+          o.ruleId,
+          o.optionId,
+          o.dimensionId,
+          o.reason,
+        ]),
         copiableRules: [...plan.copiableRules]
           .map((r) => ({
             subtestCode: normalizeCode(r.subtestCode),
@@ -2101,6 +2215,12 @@ export function getVersionClonePlanSignature(
             description: b.description,
             normativeGroup: b.normativeGroup,
             dimensionId: b.dimensionId,
+            minAge: b.minAge,
+            maxAge: b.maxAge,
+            sexId: b.sexId,
+            careerId: b.careerId,
+            validFrom: b.validFrom,
+            validTo: b.validTo,
             ranges: b.ranges
               .filter(isActiveDraftNode)
               .map((r) => [
@@ -2121,10 +2241,53 @@ export function getVersionClonePlanSignature(
   return hashClonePlanPayload(JSON.stringify({ scoring: scoringPart, baremos: baremosPart }));
 }
 
+/**
+ * Separa las filas de matriz opción-dimensión de una regla en copiables y omitidas. Una fila es
+ * copiable si su opción es una opción activa del subtest origen y su escala existe en el origen.
+ */
+export function partitionOptionScoreRows(
+  subtest: DocumentSubtest,
+  rows: readonly OptionScore[],
+  sourceDimensionIds: ReadonlySet<number>,
+): { copiable: OptionScore[]; omitted: Array<{ row: OptionScore; reason: string }> } {
+  const optionIds = new Set<number>();
+  for (const item of subtest.items.filter(isActiveDraftNode)) {
+    for (const option of item.options.filter(isActiveDraftNode)) {
+      if (option.id !== null) optionIds.add(option.id);
+    }
+  }
+  const copiable: OptionScore[] = [];
+  const omitted: Array<{ row: OptionScore; reason: string }> = [];
+  for (const row of rows) {
+    if (!optionIds.has(row.optionId)) {
+      omitted.push({
+        row,
+        reason: `la opción #${row.optionId} no existe entre las opciones activas del subtest origen`,
+      });
+    } else if (!sourceDimensionIds.has(row.dimensionId)) {
+      omitted.push({
+        row,
+        reason: `la escala #${row.dimensionId} no existe en la versión origen`,
+      });
+    } else {
+      copiable.push(row);
+    }
+  }
+  return { copiable, omitted };
+}
+
 export function buildVersionClonePlan(
   sourceLoaded: LoadedVersionDocument,
-  options?: { targetStrategyId?: number | null },
+  options?: {
+    targetStrategyId?: number | null;
+    dimensions?: readonly Dimension[];
+    optionScoresByRuleId?: Readonly<Record<number, readonly OptionScore[]>>;
+  },
 ): VersionClonePlan {
+  const sourceDimensions = [...(options?.dimensions ?? [])].sort(
+    (a, b) => a.order - b.order || a.id - b.id,
+  );
+  const sourceDimensionIds = new Set(sourceDimensions.map((d) => d.id));
   const activeSourceSubtests = sourceLoaded.document.subtests.filter(isActiveDraftNode);
   const copiableRules: CloneRulePlanItem[] = [];
   const omittedRules: CloneRulePlanItem[] = [];
@@ -2176,28 +2339,57 @@ export function buildVersionClonePlan(
     }
   }
 
+  const optionScoresByRuleId: Record<number, OptionScore[]> = {};
+  const omittedOptionScores: CloneOptionScorePlanItem[] = [];
+  for (const rulePlan of copiableRules) {
+    if (rulePlan.rule.ruleType !== "OPCION_DIMENSION") continue;
+    const rows = options?.optionScoresByRuleId?.[rulePlan.rule.id];
+    if (!rows) continue;
+    const subtest = activeSourceSubtests.find((s) => s.draftId === rulePlan.subtestDraftId);
+    if (!subtest) continue;
+    const { copiable, omitted } = partitionOptionScoreRows(subtest, rows, sourceDimensionIds);
+    optionScoresByRuleId[rulePlan.rule.id] = copiable;
+    for (const { row, reason } of omitted) {
+      omittedOptionScores.push({
+        subtestDraftId: rulePlan.subtestDraftId,
+        subtestCode: rulePlan.subtestCode,
+        subtestName: rulePlan.subtestName,
+        ruleId: rulePlan.rule.id,
+        optionId: row.optionId,
+        dimensionId: row.dimensionId,
+        reason,
+      });
+    }
+  }
+
   const activeBaremos = sourceLoaded.document.baremos.filter(isActiveDraftNode);
   const copiableBaremos: DocumentBaremo[] = [];
   const omittedBaremos: CloneBaremoPlanItem[] = [];
   for (const baremo of activeBaremos) {
-    if (baremo.dimensionId === null) {
+    if (baremo.dimensionId === null || sourceDimensionIds.has(baremo.dimensionId)) {
       copiableBaremos.push(baremo);
     } else {
       omittedBaremos.push({
         baremo,
-        reason: `Asociado a la dimensión #${baremo.dimensionId}; los endpoints disponibles no permiten clonar dimensiones de resultado hacia la versión destino.`,
+        reason: `Asociado a la escala #${baremo.dimensionId}, que no existe en la versión origen.`,
       });
     }
   }
 
   const hasOmissions =
-    omittedRules.length > 0 || omittedAnswerKeyCount > 0 || omittedBaremos.length > 0;
+    omittedRules.length > 0 ||
+    omittedAnswerKeyCount > 0 ||
+    omittedOptionScores.length > 0 ||
+    omittedBaremos.length > 0;
 
   const basePlan = {
     sourceLoaded,
     copiableRules,
     omittedRules,
     omittedAnswerKeyCount,
+    sourceDimensions,
+    optionScoresByRuleId,
+    omittedOptionScores,
     copiableBaremos,
     omittedBaremos,
     hasOmissions,
@@ -2219,7 +2411,97 @@ export async function inspectVersionClonePlan(
     testId,
     scope: options?.scope,
   });
-  return buildVersionClonePlan(sourceLoaded, { targetStrategyId: options?.targetStrategyId });
+  options?.scope?.assertCurrent();
+  const dimensions = await listDimensions(sourceVersionId);
+  options?.scope?.assertCurrent();
+
+  const baseOptions = { targetStrategyId: options?.targetStrategyId, dimensions };
+  const preliminary = buildVersionClonePlan(sourceLoaded, baseOptions);
+  const matrixRuleIds = preliminary.copiableRules
+    .filter((r) => r.rule.ruleType === "OPCION_DIMENSION")
+    .map((r) => r.rule.id);
+  if (matrixRuleIds.length === 0) return preliminary;
+
+  const matrixEntries = await Promise.all(
+    matrixRuleIds.map(async (ruleId) => [ruleId, await listOptionScores(ruleId)] as const),
+  );
+  options?.scope?.assertCurrent();
+  return buildVersionClonePlan(sourceLoaded, {
+    ...baseOptions,
+    optionScoresByRuleId: Object.fromEntries(matrixEntries),
+  });
+}
+
+
+/**
+ * Copia la matriz opción-dimensión de una regla OPCION_DIMENSION origen a la regla destino.
+ * Opciones: se mapean origen→destino por (código de ítem, código de opción) usando la plantilla
+ * del subtest destino. Escalas: por el mapa dimensionId origen→destino. Las filas sin correspondencia
+ * se omiten y se devuelven como advertencias.
+ */
+async function copyRuleOptionScores(params: {
+  plan: VersionClonePlan;
+  sourceSubtest: DocumentSubtest;
+  sourceRuleId: number;
+  targetRuleId: number;
+  targetTemplate: SubtestCloneTemplate | undefined;
+  dimensionIdMap: ReadonlyMap<number, number>;
+  scope?: AccountScope;
+}): Promise<string[]> {
+  const { plan, sourceSubtest, sourceRuleId, targetRuleId, targetTemplate, dimensionIdMap, scope } =
+    params;
+  const sourceRows = plan.optionScoresByRuleId[sourceRuleId] ?? [];
+  const planOmitted = plan.omittedOptionScores.filter((o) => o.ruleId === sourceRuleId);
+  const subtestLabel = sourceSubtest.name || sourceSubtest.code;
+  const skipped: string[] = planOmitted.map((o) => o.reason);
+
+  const sourceOptionRef = new Map<number, { itemCode: string; optionCode: string }>();
+  for (const item of sourceSubtest.items.filter(isActiveDraftNode)) {
+    for (const option of item.options.filter(isActiveDraftNode)) {
+      if (option.id !== null) {
+        sourceOptionRef.set(option.id, { itemCode: item.code, optionCode: option.code });
+      }
+    }
+  }
+
+  const rows: OptionScoreRowPayload[] = [];
+  for (const row of sourceRows) {
+    const ref = sourceOptionRef.get(row.optionId);
+    const targetItem = ref
+      ? targetTemplate?.items.find((it) => normalizeCode(it.code) === normalizeCode(ref.itemCode))
+      : undefined;
+    const targetOption = ref
+      ? targetItem?.options.find((o) => normalizeCode(o.code) === normalizeCode(ref.optionCode))
+      : undefined;
+    const targetDimensionId = dimensionIdMap.get(row.dimensionId);
+    if (!targetOption) {
+      skipped.push(`la opción #${row.optionId} no se encontró en el subtest destino`);
+      continue;
+    }
+    if (targetDimensionId === undefined) {
+      skipped.push(`la escala #${row.dimensionId} no se copió a la versión destino`);
+      continue;
+    }
+    rows.push({
+      optionId: targetOption.sourceOptionId,
+      dimensionId: targetDimensionId,
+      score: row.score,
+      weight: row.weight,
+      active: row.active,
+    });
+  }
+
+  if (rows.length > 0) {
+    scope?.assertCurrent();
+    await replaceOptionScores(targetRuleId, { rows });
+  }
+
+  if (skipped.length === 0) return [];
+  const reasons = Array.from(new Set(skipped)).slice(0, 3).join("; ");
+  const more = new Set(skipped).size > 3 ? "; …" : "";
+  return [
+    `Matriz opción-dimensión de la regla OPCION_DIMENSION del subtest "${subtestLabel}": ${skipped.length} fila(s) omitida(s) (${reasons}${more}).`,
+  ];
 }
 
 export async function cloneVersionFromSource(
@@ -2281,6 +2563,50 @@ export async function cloneVersionFromSource(
       persistedSubtests = await saveVersionConfiguration(createdVersion.id, pass1Payload);
     }
 
+    const warnings: string[] = [];
+
+    // Escalas (dimensiones de resultado): se crean antes que reglas y baremos para poder remapear ids.
+    const dimensionIdMap = new Map<number, number>();
+    if (plan.sourceDimensions.length > 0) {
+      if (!permissions.canConfigureScoring) {
+        warnings.push(
+          "La versión se clonó sin escalas (dimensiones de resultado) porque no cuentas con el permiso CALIFICACION_CONFIGURAR.",
+        );
+      } else {
+        const sourceSubtestCodeById = new Map<number, string>();
+        for (const subtest of sourceLoaded.document.subtests.filter(isActiveDraftNode)) {
+          if (subtest.id !== null) sourceSubtestCodeById.set(subtest.id, subtest.code);
+        }
+        for (const dimension of plan.sourceDimensions) {
+          let targetSubtestId: number | null = null;
+          if (dimension.subtestId !== null) {
+            const code = sourceSubtestCodeById.get(dimension.subtestId);
+            const persisted = code
+              ? persistedSubtests.find((ps) => normalizeCode(ps.code) === normalizeCode(code))
+              : undefined;
+            targetSubtestId = persisted?.id ?? null;
+            if (targetSubtestId === null) {
+              warnings.push(
+                `La escala "${dimension.name || dimension.code}" se copió sin subtest asociado porque el subtest origen no se copió.`,
+              );
+            }
+          }
+          scope?.assertCurrent();
+          const createdDimension = await createDimension(createdVersion.id, {
+            code: dimension.code,
+            name: dimension.name,
+            description: dimension.description,
+            subtestId: targetSubtestId,
+            order: dimension.order,
+            minScore: dimension.minScore,
+            maxScore: dimension.maxScore,
+            active: dimension.active,
+          });
+          dimensionIdMap.set(dimension.id, createdDimension.id);
+        }
+      }
+    }
+
     // Pass 2: reglas y claves en la nueva versión
     const activeSourceSubtests = sourceLoaded.document.subtests.filter(isActiveDraftNode);
     const subtestsWithOriginScoring = activeSourceSubtests.filter((subtest) => {
@@ -2292,7 +2618,6 @@ export async function cloneVersionFromSource(
       return hasActiveKeys || hasRules;
     });
 
-    const warnings: string[] = [];
     let copiedAnswerKeys = false;
 
     if (subtestsWithOriginScoring.length > 0) {
@@ -2334,8 +2659,12 @@ export async function cloneVersionFromSource(
               isActiveDraftNode(item.answerKey),
           );
 
+          const hasMatrixRules = subtestCopiableRules.some(
+            (r) => r.rule.ruleType === "OPCION_DIMENSION",
+          );
+
           let tpl: SubtestCloneTemplate | undefined;
-          if (hasItemLevelRules || activeItemsWithKey.length > 0) {
+          if (hasItemLevelRules || hasMatrixRules || activeItemsWithKey.length > 0) {
             scope?.assertCurrent();
             tpl = await getSubtestCloneTemplate(newSubtestId);
             templateByNewSubtestId.set(newSubtestId, tpl);
@@ -2374,6 +2703,20 @@ export async function cloneVersionFromSource(
                 observation: rulePlan.rule.observation,
               });
               newRuleIdBySourceRuleId.set(rulePlan.rule.id, createdRule.id);
+
+              if (rulePlan.rule.ruleType === "OPCION_DIMENSION") {
+                warnings.push(
+                  ...(await copyRuleOptionScores({
+                    plan,
+                    sourceSubtest: subtest,
+                    sourceRuleId: rulePlan.rule.id,
+                    targetRuleId: createdRule.id,
+                    targetTemplate: tpl,
+                    dimensionIdMap,
+                    scope,
+                  })),
+                );
+              }
 
               if (
                 !fallbackRuleIdBySubtestDraftId.has(subtest.draftId) ||
@@ -2532,7 +2875,7 @@ export async function cloneVersionFromSource(
       copiedAnswerKeys = true;
     }
 
-    // Baremos (solo totales con dimensionId === null; omitir baremos por dimensión sin fallar)
+    // Baremos (totales y por escala; los de una escala sin copia se omiten con advertencia)
     const activeBaremos = sourceLoaded.document.baremos.filter(isActiveDraftNode);
     let copiedBaremos = activeBaremos.length === 0 || copyBaremos === false;
 
@@ -2549,18 +2892,32 @@ export async function cloneVersionFromSource(
           );
         }
 
-        copiedBaremos = plan.copiableBaremos.length > 0;
+        let createdBaremoCount = 0;
 
         for (const baremo of plan.copiableBaremos) {
+          let targetDimensionId: number | null = null;
+          if (baremo.dimensionId !== null) {
+            const mapped = dimensionIdMap.get(baremo.dimensionId);
+            if (mapped === undefined) {
+              warnings.push(
+                `Baremo "${baremo.name || baremo.code}" (${baremo.code}) omitido: la escala #${baremo.dimensionId} a la que pertenece no se copió a la versión destino.`,
+              );
+              continue;
+            }
+            targetDimensionId = mapped;
+          }
+
           scope?.assertCurrent();
           const createdBaremo = await createBaremo({
             versionId: createdVersion.id,
-            dimensionId: null,
+            dimensionId: targetDimensionId,
             code: baremo.code.trim(),
             name: baremo.name.trim(),
             description: baremo.description.trim() ? baremo.description : null,
             normativeGroup: baremo.normativeGroup.trim() ? baremo.normativeGroup : null,
+            ...buildNormativeCriteriaPayload(baremo, undefined),
           });
+          createdBaremoCount += 1;
 
           const activeRanges = baremo.ranges
             .filter(isActiveDraftNode)
@@ -2579,6 +2936,8 @@ export async function cloneVersionFromSource(
             });
           }
         }
+
+        copiedBaremos = createdBaremoCount > 0;
       }
     }
 

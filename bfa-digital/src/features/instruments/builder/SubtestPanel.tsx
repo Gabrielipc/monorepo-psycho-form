@@ -327,7 +327,7 @@ export function SubtestPanel({
 
             <div className="flex flex-col gap-1 xl:col-span-3">
               <Label htmlFor={strategySelectId} className="text-xs font-medium text-muted-foreground">
-                Estrategia de calificación
+                Estrategia del subtest (informativa)
               </Label>
               {!canConfigureScoring ? (
                 <div className="flex flex-col gap-1">
@@ -371,6 +371,9 @@ export function SubtestPanel({
                   ))}
                 </select>
               )}
+              <p className="text-xs text-muted-foreground">
+                La calificación usa la estrategia de la versión. Este valor solo se guarda como referencia.
+              </p>
               <FieldMessages problems={problemsByField.strategyId} />
             </div>
           </div>

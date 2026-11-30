@@ -3,13 +3,16 @@ import { resetAccountScopedState } from "../../../store/accountReset";
 import { useStaffAuth } from "../../../store/staffAuth";
 import {
   BUILDER_DRAFT_STORAGE_PREFIX,
+  buildPendingScaleCopy,
   getDraftStorageKey,
+  findPendingCopyTarget,
   MAX_HISTORY,
   useBuilderStore,
 } from "../builderStore";
 import { reconcileVersionDocumentThreeWay } from "../document/reconcile";
 import { canonicalBaremo, createEmptySentSnapshot, sentKey, uploadSlotKey } from "../document/sent";
 import { createCleanDocument } from "../document/__tests__/fixtures";
+import type { VersionDocument } from "../document/types";
 
 describe("builderStore", () => {
   let blobCounter = 0;
@@ -487,5 +490,340 @@ describe("builderStore", () => {
     expect(freshOutcome.applied).toBe(true);
     expect(useBuilderStore.getState().getPendingFilesMap()[newPending.pendingFileId]).toBeUndefined();
     expect(useBuilderStore.getState().getPendingFilesMap()[otherPending.pendingFileId]).toBe(otherFile);
+  });
+
+  describe("copias pendientes de escalas (reutilizar subtest)", () => {
+    const template = {
+      sourceSubtestId: 77,
+      code: "REUSED",
+      name: "Inventario",
+      description: null,
+      instructions: null,
+      order: 1,
+      timeLimitSeconds: null,
+      randomizeItems: false,
+      randomizeOptions: false,
+      required: true,
+      strategyId: null,
+      estado: "ACTIVO" as const,
+      items: [
+        {
+          sourceItemId: 701,
+          code: "IT-1",
+          itemType: "SOLO_TEXTO" as const,
+          responseType: "OPCION_UNICA" as const,
+          prompt: "P",
+          instruction: null,
+          order: 1,
+          baseScore: 1,
+          timeLimitSeconds: null,
+          required: true,
+          confidential: true,
+          estado: "ACTIVO" as const,
+          images: [],
+          options: [
+            { sourceOptionId: 7001, code: "A", text: "A", order: 1, ordinalValue: null, estado: "ACTIVO" as const, images: [] },
+            { sourceOptionId: 7002, code: "B", text: "B", order: 2, ordinalValue: null, estado: "ACTIVO" as const, images: [] },
+          ],
+          answerKey: null,
+        },
+      ],
+    } as unknown as Parameters<typeof buildPendingScaleCopy>[1];
+    const source = { versionId: 5, subtestId: 77 };
+
+    /** Importa la plantilla al borrador y devuelve el subtest creado y su pendiente. */
+    function importTemplate() {
+      const doc = createCleanDocument();
+      useBuilderStore.getState().initDocument(doc);
+      useBuilderStore.getState().dispatch({ type: "IMPORT_SUBTEST_CLONE", template });
+      const imported = useBuilderStore.getState().document!.subtests.at(-1)!;
+      const entry = buildPendingScaleCopy(imported, template, source);
+      useBuilderStore.getState().addPendingScaleCopy(entry);
+      return { imported, entry };
+    }
+
+    /**
+     * Documento recargado del servidor tras guardar: el subtest importado con id real, los draftIds
+     * regenerados (`sub-21`, `item-31`, `opt-41`…) y los códigos que se enviaron. `omitOption`
+     * simula un nodo que no aparece en la recarga.
+     */
+    function reloadedDocument(
+      imported: ReturnType<typeof importTemplate>["imported"],
+      ids: { subtest: number; item: number; options: number[]; omitOption?: number },
+    ): VersionDocument {
+      const doc = useBuilderStore.getState().document!;
+      return {
+        ...doc,
+        dirtyNodeIds: [],
+        subtests: doc.subtests.map((subtest) =>
+          subtest.draftId !== imported.draftId
+            ? subtest
+            : {
+                ...subtest,
+                id: ids.subtest,
+                draftId: `sub-${ids.subtest}`,
+                status: "EXISTING" as const,
+                items: subtest.items.map((item) => ({
+                  ...item,
+                  id: ids.item,
+                  draftId: `item-${ids.item}`,
+                  status: "EXISTING" as const,
+                  options: item.options
+                    .map((option, index) => ({
+                      ...option,
+                      id: ids.options[index]!,
+                      draftId: `opt-${ids.options[index]}`,
+                      status: "EXISTING" as const,
+                    }))
+                    .filter((_, index) => index !== ids.omitOption),
+                })),
+              },
+        ),
+      };
+    }
+
+    it("buildPendingScaleCopy mapea por identidad (sourceId), no por código, antes de editar", () => {
+      const { imported, entry } = importTemplate();
+      expect(entry).toMatchObject({
+        targetSubtestDraftId: imported.draftId,
+        targetSubtestId: null,
+        targetSubtestCode: null,
+        sourceSubtestId: 77,
+        sourceVersionId: 5,
+      });
+      expect(entry.itemMap).toEqual([
+        { sourceItemId: 701, targetItemDraftId: imported.items[0]!.draftId, targetItemId: null, targetItemCode: null, removed: false },
+      ]);
+      expect(entry.optionMap).toEqual([
+        { sourceOptionId: 7001, targetOptionDraftId: imported.items[0]!.options[0]!.draftId, targetOptionId: null, targetOptionCode: null, targetOptionItemCode: null, removed: false },
+        { sourceOptionId: 7002, targetOptionDraftId: imported.items[0]!.options[1]!.draftId, targetOptionId: null, targetOptionCode: null, targetOptionItemCode: null, removed: false },
+      ]);
+    });
+
+    it("H2: renombrar A→C y B→A tras importar no cambia a qué opción apunta cada fila de origen", () => {
+      const { imported } = importTemplate();
+      const item = imported.items[0]!;
+      const store = useBuilderStore.getState();
+      store.dispatch({ type: "UPDATE_OPTION", subtestDraftId: imported.draftId, itemDraftId: item.draftId, optionDraftId: item.options[0]!.draftId, patch: { code: "C" } });
+      store.dispatch({ type: "UPDATE_OPTION", subtestDraftId: imported.draftId, itemDraftId: item.draftId, optionDraftId: item.options[1]!.draftId, patch: { code: "A" } });
+      store.dispatch({ type: "UPDATE_ITEM", subtestDraftId: imported.draftId, itemDraftId: item.draftId, patch: { code: " IT-9 " } });
+
+      // Antes de guardar: se anotan los códigos actuales (trim) sobre el documento que se envía.
+      useBuilderStore.getState().annotatePendingScaleCopyCodes(useBuilderStore.getState().document!);
+      const annotated = useBuilderStore.getState().pendingScaleCopies[0]!;
+      expect(annotated.targetSubtestCode).toBe("REUSED");
+      expect(annotated.itemMap[0]!.targetItemCode).toBe("IT-9");
+      expect(annotated.optionMap.map((o) => [o.sourceOptionId, o.targetOptionCode, o.targetOptionItemCode])).toEqual([
+        [7001, "C", "IT-9"],
+        [7002, "A", "IT-9"],
+      ]);
+      // Persistido con el autoguardado.
+      expect(JSON.parse(sessionStorage.getItem(getDraftStorageKey("user-1", 10))!).pendingScaleCopies[0].targetSubtestCode).toBe("REUSED");
+
+      // Tras guardar: el documento recargado trae ids y códigos; los draftIds del cliente ya no existen.
+      useBuilderStore.getState().resolvePendingScaleCopyIds(reloadedDocument(imported, { subtest: 21, item: 31, options: [41, 42] }));
+
+      const [entry] = useBuilderStore.getState().pendingScaleCopies;
+      expect(entry!.targetSubtestId).toBe(21);
+      expect(entry!.itemMap[0]).toMatchObject({ sourceItemId: 701, targetItemId: 31 });
+      // El origen A (7001) sigue yendo a la opción que era A (ahora «C», id 41).
+      expect(entry!.optionMap.map((o) => [o.sourceOptionId, o.targetOptionId])).toEqual([[7001, 41], [7002, 42]]);
+    });
+
+    it("resolvePendingScaleCopyIds deja sin id lo que no aparece en la recarga y lo completa en un segundo intento", () => {
+      const { imported } = importTemplate();
+      useBuilderStore.getState().annotatePendingScaleCopyCodes(useBuilderStore.getState().document!);
+
+      useBuilderStore
+        .getState()
+        .resolvePendingScaleCopyIds(reloadedDocument(imported, { subtest: 21, item: 31, options: [41, 42], omitOption: 1 }));
+      const [partial] = useBuilderStore.getState().pendingScaleCopies;
+      expect(partial!.optionMap.map((o) => [o.sourceOptionId, o.targetOptionId, o.removed])).toEqual([
+        [7001, 41, false],
+        [7002, null, false],
+      ]);
+
+      useBuilderStore.getState().resolvePendingScaleCopyIds(reloadedDocument(imported, { subtest: 21, item: 31, options: [41, 42] }));
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.map((o) => o.targetOptionId)).toEqual([41, 42]);
+    });
+
+    it("sin códigos anotados no se resuelve nada por código (no hay respaldo por código de origen)", () => {
+      const { imported } = importTemplate();
+      useBuilderStore.getState().resolvePendingScaleCopyIds(reloadedDocument(imported, { subtest: 21, item: 31, options: [41, 42] }));
+      const [entry] = useBuilderStore.getState().pendingScaleCopies;
+      expect(entry!.targetSubtestId).toBeNull();
+      expect(entry!.optionMap.every((o) => o.targetOptionId === null)).toBe(true);
+    });
+
+    it("capturePendingScaleCopyIds conserva el id del subtest de un snapshot de guardado parcial", () => {
+      const { imported } = importTemplate();
+      const doc = useBuilderStore.getState().document!;
+      useBuilderStore.getState().capturePendingScaleCopyIds({
+        ...doc,
+        subtests: doc.subtests.map((subtest) =>
+          subtest.draftId === imported.draftId ? { ...subtest, id: 21, status: "EXISTING" as const } : subtest,
+        ),
+      });
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.targetSubtestId).toBe(21);
+    });
+
+    it("reconcilePendingScaleCopies marca como eliminados los nodos quitados del borrador (omisión intencional)", () => {
+      const { imported } = importTemplate();
+      const item = imported.items[0]!;
+      useBuilderStore.getState().dispatch({
+        type: "DELETE_OPTION",
+        subtestDraftId: imported.draftId,
+        itemDraftId: item.draftId,
+        optionDraftId: item.options[1]!.draftId,
+      });
+
+      useBuilderStore.getState().reconcilePendingScaleCopies(useBuilderStore.getState().document!);
+
+      const [entry] = useBuilderStore.getState().pendingScaleCopies;
+      expect(entry!.optionMap.map((o) => [o.sourceOptionId, o.removed])).toEqual([[7001, false], [7002, true]]);
+      expect(entry!.itemMap[0]!.removed).toBe(false);
+
+      // Con el subtest eliminado el pendiente se descarta.
+      useBuilderStore.getState().dispatch({ type: "DELETE_SUBTEST", subtestDraftId: imported.draftId });
+      useBuilderStore.getState().reconcilePendingScaleCopies(useBuilderStore.getState().document!);
+      expect(useBuilderStore.getState().pendingScaleCopies).toEqual([]);
+    });
+
+    it("R4: la marca removed se recalcula desde el documento (deshacer la vuelve a normal) y no toca lo ya resuelto", () => {
+      const { imported } = importTemplate();
+      const item = imported.items[0]!;
+      const before = useBuilderStore.getState().document!;
+      useBuilderStore.getState().dispatch({
+        type: "DELETE_OPTION",
+        subtestDraftId: imported.draftId,
+        itemDraftId: item.draftId,
+        optionDraftId: item.options[1]!.draftId,
+      });
+      // Calcular la marca no escribe nada por sí solo: solo la acción explícita (tras guardar con éxito).
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.every((o) => !o.removed)).toBe(true);
+      useBuilderStore.getState().reconcilePendingScaleCopies(useBuilderStore.getState().document!);
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.map((o) => o.removed)).toEqual([false, true]);
+
+      // Un documento donde la opción existe de nuevo (deshacer) devuelve la entrada a normal.
+      useBuilderStore.getState().reconcilePendingScaleCopies(before);
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.map((o) => o.removed)).toEqual([false, false]);
+
+      // Una entrada ya resuelta (id real) se recalcula por id contra el documento enviado.
+      useBuilderStore.getState().undo();
+      useBuilderStore.getState().annotatePendingScaleCopyCodes(useBuilderStore.getState().document!);
+      const saved = reloadedDocument(imported, { subtest: 21, item: 31, options: [41, 42] });
+      useBuilderStore.getState().resolvePendingScaleCopyIds(saved);
+      useBuilderStore.getState().reconcilePendingScaleCopies(saved);
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.map((o) => [o.targetOptionId, o.removed])).toEqual([
+        [41, false],
+        [42, false],
+      ]);
+
+      // Eliminar después una opción YA GUARDADA también la marca (no se reenvía su id a la matriz).
+      const withoutSecond = reloadedDocument(imported, { subtest: 21, item: 31, options: [41, 42], omitOption: 1 });
+      useBuilderStore.getState().reconcilePendingScaleCopies(withoutSecond);
+      expect(useBuilderStore.getState().pendingScaleCopies[0]!.optionMap.map((o) => [o.targetOptionId, o.removed])).toEqual([
+        [41, false],
+        [42, true],
+      ]);
+    });
+
+    it("agrega (con reemplazo por draftId) y quita entradas", () => {
+      const { entry } = importTemplate();
+      useBuilderStore.getState().addPendingScaleCopy({ ...entry, sourceSubtestId: 88 });
+      useBuilderStore.getState().addPendingScaleCopy({ ...entry, targetSubtestDraftId: "sub-otro" });
+      expect(useBuilderStore.getState().pendingScaleCopies.map((e) => [e.targetSubtestDraftId, e.sourceSubtestId])).toEqual([
+        [entry.targetSubtestDraftId, 88],
+        ["sub-otro", 77],
+      ]);
+
+      useBuilderStore.getState().removePendingScaleCopy(entry.targetSubtestDraftId);
+      expect(useBuilderStore.getState().pendingScaleCopies.map((e) => e.targetSubtestDraftId)).toEqual(["sub-otro"]);
+    });
+
+    it("H3: el pendiente se persiste con el autoguardado y se restaura con el documento", () => {
+      const { imported, entry } = importTemplate();
+      const key = getDraftStorageKey("user-1", 10);
+      const persisted = JSON.parse(sessionStorage.getItem(key)!);
+      expect(persisted.pendingScaleCopies).toEqual([entry]);
+
+      // Nueva sesión del builder: se restaura el documento sucio y sus pendientes.
+      const server = createCleanDocument();
+      useBuilderStore.getState().reset();
+      useBuilderStore.getState().initDocument(server);
+      const state = useBuilderStore.getState();
+      expect(state.autosaveRestored).toBe(true);
+      expect(state.document!.subtests.map((s) => s.draftId)).toContain(imported.draftId);
+      expect(state.pendingScaleCopies).toEqual([entry]);
+    });
+
+    it("H3: un pendiente cuyo subtest ya no existe en el documento restaurado se descarta", () => {
+      const { imported, entry } = importTemplate();
+      const key = getDraftStorageKey("user-1", 10);
+      const persisted = JSON.parse(sessionStorage.getItem(key)!);
+      // El documento persistido solo conserva un cambio de metadatos: el subtest importado ya no está.
+      const base = createCleanDocument();
+      persisted.document = { ...base, version: { ...base.version, number: "2.0", metaDirty: true } };
+      persisted.pendingScaleCopies = [entry, { ...entry, targetSubtestDraftId: "sub-fantasma" }];
+      sessionStorage.setItem(key, JSON.stringify(persisted));
+      expect(imported.draftId).not.toBe("sub-fantasma");
+
+      useBuilderStore.getState().reset();
+      useBuilderStore.getState().initDocument(createCleanDocument());
+      expect(useBuilderStore.getState().pendingScaleCopies).toEqual([]);
+    });
+
+    it("H3: con el documento ya guardado y limpio, la copia incompleta persiste y se restaura sin restaurar el documento", () => {
+      const { imported } = importTemplate();
+      useBuilderStore.getState().annotatePendingScaleCopyCodes(useBuilderStore.getState().document!);
+      const serverDoc = reloadedDocument(imported, { subtest: 21, item: 31, options: [41, 42] });
+      useBuilderStore.getState().resolvePendingScaleCopyIds(serverDoc);
+
+      useBuilderStore.getState().commitSaved(serverDoc);
+      const key = getDraftStorageKey("user-1", 10);
+      expect(JSON.parse(sessionStorage.getItem(key)!).pendingScaleCopies).toHaveLength(1);
+      // El pendiente sigue encontrando su subtest por id real aunque los draftIds cambiaron.
+      expect(findPendingCopyTarget(serverDoc, useBuilderStore.getState().pendingScaleCopies[0]!)?.id).toBe(21);
+
+      useBuilderStore.getState().reset();
+      useBuilderStore.getState().initDocument(serverDoc);
+      const state = useBuilderStore.getState();
+      expect(state.autosaveRestored).toBe(false);
+      expect(state.pendingScaleCopies).toHaveLength(1);
+      expect(state.pendingScaleCopies[0]!.targetSubtestId).toBe(21);
+
+      // Al retirar el pendiente se borra la entrada de autosave.
+      useBuilderStore.getState().removePendingScaleCopy(state.pendingScaleCopies[0]!.targetSubtestDraftId);
+      expect(sessionStorage.getItem(key)).toBeNull();
+    });
+
+    it("commitSaved descarta pendientes sin subtest en el servidor y se limpia al reiniciar o cambiar de versión", () => {
+      const { entry } = importTemplate();
+      const server = createCleanDocument();
+
+      // Sin id real y sin subtest en el servidor (p. ej. «Descartar cambios»): se descarta.
+      useBuilderStore.getState().commitSaved(server);
+      expect(useBuilderStore.getState().pendingScaleCopies).toEqual([]);
+
+      useBuilderStore.getState().addPendingScaleCopy({ ...entry, targetSubtestDraftId: "sub-20" });
+      useBuilderStore.getState().commitSaved({ ...server, version: { ...server.version, versionId: 11 } });
+      expect(useBuilderStore.getState().pendingScaleCopies).toEqual([]);
+
+      useBuilderStore.getState().addPendingScaleCopy({ ...entry, targetSubtestDraftId: "sub-20" });
+      useBuilderStore.getState().reset();
+      expect(useBuilderStore.getState().pendingScaleCopies).toEqual([]);
+    });
+
+    it("findPendingCopyTarget busca por draftId y por id real, solo entre subtests activos", () => {
+      const { entry } = importTemplate();
+      const doc = createCleanDocument();
+      const subtest = doc.subtests[0]!;
+      expect(findPendingCopyTarget(doc, { ...entry, targetSubtestDraftId: subtest.draftId })).toBe(subtest);
+      expect(findPendingCopyTarget(doc, { ...entry, targetSubtestDraftId: "otro", targetSubtestId: 20 })).toBe(subtest);
+      // Ya no hay respaldo por código.
+      expect(findPendingCopyTarget(doc, { ...entry, targetSubtestDraftId: "otro" })).toBeUndefined();
+      const deleted = { ...doc, subtests: [{ ...subtest, status: "DELETED" as const }] };
+      expect(findPendingCopyTarget(deleted, { ...entry, targetSubtestDraftId: subtest.draftId })).toBeUndefined();
+    });
   });
 });

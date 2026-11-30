@@ -124,6 +124,12 @@ export function createCleanDocument(overrides?: Partial<VersionDocument>): Versi
         name: "Baremo General",
         description: "Normas generales",
         normativeGroup: "General",
+        minAge: null,
+        maxAge: null,
+        sexId: null,
+        careerId: null,
+        validFrom: null,
+        validTo: null,
         ranges: [
           {
             id: 100,

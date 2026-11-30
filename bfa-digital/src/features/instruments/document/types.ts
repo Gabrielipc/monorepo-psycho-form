@@ -86,6 +86,8 @@ export interface DocumentOption {
   order: number;
   ordinalValue: number | null;
   images: DocumentImage[];
+  /** La opción existe en la base pero está INACTIVA: no cuenta para claves ni matriz. */
+  persistedInactive?: boolean;
 }
 
 export interface DocumentItem {
@@ -164,6 +166,13 @@ export interface DocumentBaremo {
   name: string;
   description: string;
   normativeGroup: string;
+  /** Criterios normativos (null = sin restricción). Fechas en formato `YYYY-MM-DD`. */
+  minAge: number | null;
+  maxAge: number | null;
+  sexId: number | null;
+  careerId: number | null;
+  validFrom: string | null;
+  validTo: string | null;
   ranges: DocumentBaremoRange[];
 }
 
@@ -179,6 +188,7 @@ export type DocumentNodeRef =
   | { kind: "version" }
   | { kind: "subtest"; subtestDraftId: string }
   | { kind: "item"; subtestDraftId: string; itemDraftId: string }
+  | { kind: "dimensions" }
   | { kind: "baremos"; baremoDraftId?: string }
   | { kind: "publish" };
 
@@ -201,6 +211,8 @@ export function nodeKeyOf(ref: DocumentNodeRef): string {
       return `subtest:${ref.subtestDraftId}`;
     case "item":
       return `item:${ref.itemDraftId}`;
+    case "dimensions":
+      return "dimensions";
     case "baremos":
       return ref.baremoDraftId ? `baremo:${ref.baremoDraftId}` : "baremos";
     case "publish":
