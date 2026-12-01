@@ -353,7 +353,7 @@ En viewports `< 1280px`, el panel derecho pasa a `Tabs` (`Editar` | `Vista previ
 - **Panel izquierdo — Árbol (`260–300px`)**:
   - Selector de versión arriba (`v1.2 Borrador`, `v1.1 Publicada`, `+ Nueva versión`).
   - Nodos fijos (`Datos de versión`, `Baremos`, `Revisión y publicación`) y jerarquía expandible `Subtest → Ítems` con `GripVertical` para drag-and-drop (solo activo en `BORRADOR`).
-  - Botones de acción al final de cada grupo (`+ Nuevo subtest`, `+ Reutilizar`, `+ Nuevo ítem`).
+  - Botones de acción al final de cada grupo (`Nuevosubtest`, `+ Reutilizar`, `Nuevoítem`).
 - **Panel central — Editor contextual**:
   - Muestra **solo** el formulario del nodo activo (evita la página actual de 3000px con tabla de subtests + editor de ítems + baremos apilados).
   - En versión distinta de `BORRADOR`: banner superior `Alert` tono `info` (no `amber animate-pulse`) con texto *"Versión bloqueada en solo lectura"* y botón `Crear nueva versión borrador`; campos en `readOnly`/disabled limpio.

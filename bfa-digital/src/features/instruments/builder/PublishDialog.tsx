@@ -1,10 +1,13 @@
 import { Button } from "../../../app/components/ui/button";
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "../../../app/components/ui/dialog";
 import { isActiveDraftNode, type ValidationReport, type VersionDocument } from "../document";
-
-export type VersionTransition = "approve" | "publish";
 
 const TRANSITION_ERROR_HEADER = /^(La versi[oó]n no se puede (?:aprobar|publicar)):\s*([\s\S]*)$/i;
 
@@ -20,53 +23,88 @@ function parseTransitionError(error: string): { header: string; problems: string
   return { header: `${match[1]}:`, problems };
 }
 
-export function PublishDialog({ action, document, validation, pending, error, onClose, onConfirm }: {
-  action: VersionTransition;
+export interface PublishDialogProps {
   document: VersionDocument;
   validation: ValidationReport;
+  /** Permiso explícito desde la verificación profunda / estado de guardado. */
+  canConfirm?: boolean;
+  /** Advertencias adicionales del chequeo profundo (opcional). */
+  extraWarnings?: readonly string[];
+  /** Errores adicionales del chequeo profundo (opcional). */
+  extraErrors?: readonly string[];
   pending: boolean;
   error?: string;
   onClose: () => void;
   onConfirm: () => void;
-}) {
+}
+
+export function PublishDialog({
+  document,
+  validation,
+  canConfirm,
+  extraWarnings = [],
+  extraErrors = [],
+  pending,
+  error,
+  onClose,
+  onConfirm,
+}: PublishDialogProps) {
   const subtests = document.subtests.filter(isActiveDraftNode);
   const items = subtests.flatMap((subtest) => subtest.items.filter(isActiveDraftNode));
   const keys = items.filter((item) => item.answerKey && isActiveDraftNode(item.answerKey));
-  const approving = action === "approve";
-  const label = approving ? "Aprobar" : "Publicar";
-  const allowed = approving ? validation.canApprove : validation.canPublish;
+  const alreadyApproved = document.version.status === "APROBADO";
+  const allowed = canConfirm ?? validation.valid;
   const parsedError = error ? parseTransitionError(error) : null;
+  const warnings = [
+    ...validation.warnings.map((w) => w.message),
+    ...extraWarnings.filter((msg) => !validation.warnings.some((w) => w.message === msg)),
+  ];
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose(); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{label} versión {document.version.number}</DialogTitle>
+          <DialogTitle>Publicar versión {document.version.number}</DialogTitle>
           <DialogDescription>
-            {approving
-              ? "La versión quedará en solo lectura y podrá publicarse."
-              : "La versión quedará disponible para nuevas sesiones de evaluación."}
+            {alreadyApproved
+              ? "La versión ya está aprobada y quedará disponible para nuevas sesiones de evaluación."
+              : "La versión se aprobará y quedará disponible para nuevas sesiones de evaluación."}
           </DialogDescription>
         </DialogHeader>
         <p className="text-sm">{subtests.length} subtests · {items.length} ítems · {keys.length} claves</p>
-        {validation.warnings.length > 0 && (
+        {warnings.length > 0 && (
           <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pl-5 text-sm">
-            {validation.warnings.map((warning) => <li key={warning.id}>{warning.message}</li>)}
+            {warnings.map((warning, index) => (
+              <li key={`${index}:${warning}`}>{warning}</li>
+            ))}
           </ul>
         )}
-        {error && parsedError && (
+        {(error || extraErrors.length > 0) && (
           <div role="alert" className="space-y-1 text-sm text-destructive">
-            <p>{parsedError.header}</p>
-            <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pl-5">
-              {parsedError.problems.map((problem, index) => <li key={`${index}:${problem}`}>{problem}</li>)}
-            </ul>
+            {error && parsedError && (
+              <>
+                <p>{parsedError.header}</p>
+                <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pl-5">
+                  {parsedError.problems.map((problem, index) => (
+                    <li key={`${index}:${problem}`}>{problem}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {error && !parsedError && <p>{error}</p>}
+            {extraErrors.length > 0 && (
+              <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pl-5">
+                {extraErrors.map((errMsg, index) => (
+                  <li key={`${index}:${errMsg}`}>{errMsg}</li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
-        {error && !parsedError && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={pending}>Cancelar</Button>
           <Button disabled={pending || !allowed} onClick={onConfirm}>
-            {pending ? "Procesando…" : label}
+            {pending ? "Publicando…" : "Publicar versión"}
           </Button>
         </DialogFooter>
       </DialogContent>

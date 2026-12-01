@@ -206,7 +206,7 @@ export function RangeTable({
   };
 
   return (
-    <div className="space-y-3" data-slot="baremo-range-table">
+    <div className="min-w-0 w-full space-y-3" data-slot="baremo-range-table">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold text-foreground">Rangos de baremación</h3>
@@ -232,7 +232,7 @@ export function RangeTable({
         </Button>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-xs)]">
+      <div className="min-w-0 w-full overflow-x-auto rounded-lg border border-border bg-card shadow-[var(--shadow-xs)]">
         <Table>
           <TableHeader className="bg-muted/70 text-xs font-semibold text-muted-foreground border-b border-border">
             <TableRow className="h-9 hover:bg-transparent">

@@ -561,7 +561,7 @@ export function DimensionsPanel({
                     </Button>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1">
                       <Label htmlFor={codeInputId} className="text-xs font-medium">
                         Código <span className="text-status-danger-fg">*</span>
@@ -587,7 +587,7 @@ export function DimensionsPanel({
                       )}
                     </div>
 
-                    <div className="space-y-1 lg:col-span-2">
+                    <div className="space-y-1">
                       <Label htmlFor={nameInputId} className="text-xs font-medium">
                         Nombre <span className="text-status-danger-fg">*</span>
                       </Label>
@@ -638,7 +638,7 @@ export function DimensionsPanel({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1">
                       <Label htmlFor={subtestSelectId} className="text-xs font-medium">
                         Subtest asociado

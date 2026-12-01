@@ -2,14 +2,15 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider, createRootRoute, createRoute } from "@tanstack/react-router";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { useStaffAuth } from "../../../../store/staffAuth";
 import { server } from "../../../../test/msw/server";
 import { useBuilderStore } from "../../builderStore";
 import * as adapters from "../../document/adapters";
 import { createCleanDocument } from "../../document/__tests__/fixtures";
-import { BuilderLayout } from "../BuilderLayout";
+import { instrumentKeys } from "../../queries";
+import { BuilderLayout, type BuilderInitialFocus } from "../BuilderLayout";
 
 const API = "http://localhost:8080";
 
@@ -21,13 +22,27 @@ const ok = <T,>(data: T) => ({
   correlationId: "cid-test",
 });
 
-function renderBuilder(testId = 1, versionId = 10) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderBuilder(
+  testId = 1,
+  versionId = 10,
+  initialFocus?: BuilderInitialFocus,
+  options?: { staleTime?: number },
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+        ...(options?.staleTime !== undefined ? { staleTime: options.staleTime } : {}),
+      },
+    },
+  });
   const rootRoute = createRootRoute();
   const builderRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: () => <BuilderLayout testId={testId} versionId={versionId} />,
+    component: () => (
+      <BuilderLayout testId={testId} versionId={versionId} initialFocus={initialFocus} />
+    ),
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([builderRoute]),
@@ -120,7 +135,7 @@ function makeTemplateWire(subtestId: number, code: string, prompt = "¿Cuál fig
         instruction: "Elija",
         order: 1,
         baseScore: 1,
-        timeLimitSeconds: null,
+        timeLimitSeconds: null as number | null,
         required: true,
         confidential: true,
         estado: "ACTIVO",
@@ -295,7 +310,10 @@ describe("BuilderLayout — ALTO 1, MEDIO 3, MEDIO 5", () => {
       };
     });
 
-    server.use(http.get(`${API}/scoring/strategies`, () => HttpResponse.json(ok([]))));
+    server.use(
+      http.get(`${API}/scoring/strategies`, () => HttpResponse.json(ok([]))),
+      http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok([]))),
+    );
 
     const { unmount, queryClient } = renderBuilder();
     await screen.findByRole("region", { name: "Editor de versión" });
@@ -311,15 +329,24 @@ describe("BuilderLayout — ALTO 1, MEDIO 3, MEDIO 5", () => {
     expect(
       screen.getByText(/No se puede guardar mientras existan conflictos de validación/i),
     ).toBeVisible();
+    // ProblemsPanel ya no aparece en cada página; solo en «Revisión y publicación» tras verificar
+    expect(screen.queryByRole("region", { name: "Problemas de la versión" })).not.toBeInTheDocument();
 
-    const problemsPanel = screen.getByRole("region", { name: "Problemas de la versión" });
+    fireEvent.click(screen.getByRole("button", { name: /Revisión y publicación/i }));
+    expect(screen.queryByRole("region", { name: "Problemas de la versión" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+    const problemsPanel = await screen.findByRole("region", { name: "Problemas de la versión" });
     const conflictLink = within(problemsPanel).getAllByRole("button", {
       name: /Impide guardar · Código de opción duplicado: "A"/i,
     })[0]!;
     expect(conflictLink).toBeVisible();
 
+    // Al pulsar el conflicto vuelve al ítem afectado
+    fireEvent.click(conflictLink);
+    const updatedRowB = document.querySelectorAll('[data-slot="option-row"]')[1] as HTMLElement;
+
     // Corregir código y borrar opción correcta -> viola ck_clave_tipo
-    fireEvent.change(within(rowB).getByLabelText("Código"), { target: { value: "B" } });
+    fireEvent.change(within(updatedRowB).getByLabelText("Código"), { target: { value: "B" } });
     const rowA = document.querySelectorAll('[data-slot="option-row"]')[0] as HTMLElement;
     fireEvent.click(within(rowA).getByRole("button", { name: "Eliminar opción" }));
     expect(screen.getByRole("button", { name: "Guardar borrador" })).toBeDisabled();
@@ -1261,6 +1288,605 @@ describe("BuilderLayout — ALTO 1, MEDIO 3, MEDIO 5", () => {
     expect(putCalls).toBe(1);
     expect(uploadedBody).toContain('filename="nueva.png"');
     expect(uploadedBody).toContain("new-bytes");
+
+    unmount();
+    queryClient.clear();
+  });
+});
+
+describe("BuilderLayout — T4a espacio, navegación lineal, verificación y publicación", () => {
+  const implementedStrategy = {
+    id: 1,
+    codigo: "CLAVE_SIMPLE",
+    nombre: "Clave Simple",
+    descripcion: "Calificación directa",
+    tipoEstrategia: "CLAVE_SIMPLE",
+    activa: true,
+    requiereRevisionManual: false,
+    permiteBaremo: true,
+    fechaCreacion: "2026-01-01T00:00:00.000Z",
+    implemented: true,
+  };
+
+  function setupPublishableBackend(options?: {
+    failPublishOnce?: boolean;
+    initialStatus?: "BORRADOR" | "EN_REVISION" | "APROBADO";
+  }) {
+    let versionStatus: "BORRADOR" | "EN_REVISION" | "APROBADO" | "PUBLICADO" =
+      options?.initialStatus ?? "BORRADOR";
+    let approveCalls = 0;
+    let publishCalls = 0;
+    let failNextPublish = options?.failPublishOnce ?? false;
+
+    server.use(
+      http.get(`${API}/scoring/strategies`, () =>
+        HttpResponse.json(ok([implementedStrategy])),
+      ),
+      http.get(`${API}/tests`, () => HttpResponse.json(ok([makeTestWire(1)]))),
+      http.get(`${API}/tests/1/versions`, () =>
+        HttpResponse.json(
+          ok([{ ...makeVersionWire(10, "Lea con atención"), estado: versionStatus }]),
+        ),
+      ),
+      http.get(`${API}/test-versions/10/subtests`, () =>
+        HttpResponse.json(ok([makeSubtestWire(20, "MEM", "Memoria Visual", 1)])),
+      ),
+      http.get(`${API}/subtests/20/clone-template`, () =>
+        HttpResponse.json(ok(makeTemplateWire(20, "MEM"))),
+      ),
+      http.get(`${API}/subtests/20/scoring-rules`, () =>
+        HttpResponse.json(ok([makeRuleWire(80, 20)])),
+      ),
+      http.get(`${API}/test-versions/10/dimensions`, () => HttpResponse.json(ok([]))),
+      http.get(`${API}/catalogos/sexos`, () => HttpResponse.json(ok([]))),
+      http.get(`${API}/catalogos/carreras`, () => HttpResponse.json(ok([]))),
+      http.get(`${API}/test-versions/10/baremos`, () =>
+        HttpResponse.json(
+          ok([
+            {
+              id: 90,
+              versionTestId: 10,
+              dimensionResultadoId: null,
+              codigoBaremo: "BAR-TOT",
+              nombre: "Baremo total",
+              descripcion: null,
+              grupoNormativo: "General",
+              criterioEdadMinima: null,
+              criterioEdadMaxima: null,
+              criterioSexoId: null,
+              criterioCarreraId: null,
+              vigenteDesde: null,
+              vigenteHasta: null,
+              estado: "BORRADOR",
+              creadoPorId: "u1",
+              creadoEn: "2026-06-26T10:40:00.000Z",
+              aprobadoPorId: null,
+              aprobadoEn: null,
+            },
+          ]),
+        ),
+      ),
+      http.get(`${API}/baremos/90/ranges`, () =>
+        HttpResponse.json(
+          ok([
+            {
+              id: 100,
+              baremoId: 90,
+              puntajeMinimo: 0,
+              puntajeMaximo: 10,
+              percentil: 50,
+              categoria: "Medio",
+              interpretacion: "Normal",
+              recomendacion: "Ninguna",
+              orden: 1,
+            },
+          ]),
+        ),
+      ),
+      http.post(`${API}/test-versions/10/approve`, () => {
+        approveCalls += 1;
+        versionStatus = "APROBADO";
+        return HttpResponse.json(
+          ok({ ...makeVersionWire(10, "Lea con atención"), estado: "APROBADO" }),
+        );
+      }),
+      http.post(`${API}/test-versions/10/publish`, () => {
+        publishCalls += 1;
+        if (failNextPublish) {
+          failNextPublish = false;
+          return HttpResponse.json(
+            { success: false, message: "Error temporal al publicar" },
+            { status: 503 },
+          );
+        }
+        versionStatus = "PUBLICADO";
+        return HttpResponse.json(
+          ok({ ...makeVersionWire(10, "Lea con atención"), estado: "PUBLICADO" }),
+        );
+      }),
+    );
+
+    return {
+      getApproveCalls: () => approveCalls,
+      getPublishCalls: () => publishCalls,
+    };
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    useBuilderStore.getState().reset();
+    useStaffAuth.getState().setSession({
+      token: "staff-jwt",
+      expiresAt: null,
+      user: {
+        id: "u1",
+        username: "ana",
+        roles: ["PSICOLOGO_COORDINADOR"],
+        permissions: ["TEST_CREAR", "TEST_PUBLICAR", "CALIFICACION_CONFIGURAR", "BAREMO_CONFIGURAR"],
+      },
+    });
+  });
+
+  afterEach(() => {
+    useBuilderStore.getState().reset();
+    useStaffAuth.getState().clear();
+    vi.restoreAllMocks();
+  });
+
+  it("colapsa y expande el panel de estructura persistiendo en localStorage", async () => {
+    setupPublishableBackend();
+    const { unmount, queryClient } = renderBuilder();
+    await screen.findByRole("region", { name: "Editor de versión" });
+
+    // Secciones de VersionMetaPanel y ProblemsPanel oculto fuera de Revisión y publicación
+    expect(screen.getByRole("region", { name: "Configuración interna" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Visible para el participante" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Problemas de la versión" })).not.toBeInTheDocument();
+
+    const outlineNav = screen.getByRole("navigation", { name: "Estructura de la versión" });
+    expect(outlineNav).toHaveClass("lg:self-stretch");
+
+    fireEvent.click(screen.getByRole("button", { name: "Contraer estructura" }));
+    expect(localStorage.getItem("bfa.builderOutlineCollapsed")).toBe("true");
+    const expandBtn = screen.getByRole("button", { name: "Expandir estructura" });
+    expect(expandBtn).toHaveAttribute("aria-expanded", "false");
+    expect(within(expandBtn).getByText("Estructura")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Estructura de la versión" })).toHaveClass(
+      "lg:self-stretch",
+    );
+    expect(screen.queryByRole("button", { name: /Datos de versión/i })).not.toBeInTheDocument();
+
+    unmount();
+    queryClient.clear();
+
+    // Al remontar recuerda el estado colapsado
+    useBuilderStore.getState().reset();
+    const remount = renderBuilder();
+    await screen.findByRole("region", { name: "Editor de versión" });
+    expect(screen.getByRole("button", { name: "Expandir estructura" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Expandir estructura" }));
+    expect(localStorage.getItem("bfa.builderOutlineCollapsed")).toBe("false");
+    expect(screen.getByRole("button", { name: /Datos de versión/i })).toBeInTheDocument();
+
+    remount.unmount();
+    remount.queryClient.clear();
+  });
+
+  it("initialFocus='items' abre el primer subtest activo en la pestaña Ítems y recorre la navegación lineal", async () => {
+    setupPublishableBackend();
+    const { unmount, queryClient } = renderBuilder(1, 10, "items");
+    await screen.findByRole("region", { name: "Editor de versión" });
+
+    // Pestaña Ítems activa
+    expect(screen.getByRole("tab", { name: /Ítems/i })).toHaveAttribute("aria-selected", "true");
+
+    // StepFooter: Ítems → Calificación → Escalas → Baremos → Revisión y publicación
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente: Calificación/i }));
+    expect(screen.getByRole("tab", { name: /Calificación/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente: Escalas/i }));
+    expect(await screen.findByRole("button", { name: /Siguiente: Baremos/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente: Baremos/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Siguiente: Rangos/i }));
+    expect(
+      await screen.findByRole("button", { name: /Siguiente: Revisión y publicación/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Siguiente: Revisión y publicación/i }),
+    );
+    expect(
+      await screen.findByRole("region", { name: "Revisión y publicación" }),
+    ).toBeInTheDocument();
+    // R4: el informe global no aparece automáticamente antes de pulsar «Verificar versión»
+    expect(screen.queryByRole("region", { name: "Problemas de la versión" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled();
+
+    unmount();
+    queryClient.clear();
+  });
+
+  it("exige verificación explícita, marca obsoleto si cambia el documento y publica en un único flujo", async () => {
+    const counters = setupPublishableBackend();
+    const { unmount, queryClient } = renderBuilder();
+    await screen.findByRole("region", { name: "Editor de versión" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Revisión y publicación/i }));
+    const publishBtn = await screen.findByRole("button", { name: "Publicar versión" });
+    expect(publishBtn).toBeDisabled();
+
+    // Ejecutar verificación explícita
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+    expect(await screen.findByText("Verificado hace un momento")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeEnabled();
+
+    // Editar el documento después de verificar -> resultado obsoleto
+    fireEvent.click(screen.getByRole("button", { name: /Datos de versión/i }));
+    fireEvent.change(screen.getByLabelText(/Instrucciones generales/i), {
+      target: { value: "Instrucción cambiada" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Revisión y publicación/i }));
+    expect(await screen.findByText("Resultado obsoleto")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeDisabled();
+
+    // Deshacer el cambio local para volver a estado limpio y re-verificar
+    fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Descartar cambios locales" })).not.toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+    expect(await screen.findByText("Verificado hace un momento")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Publicar versión" }));
+
+    const dialog = await screen.findByRole("dialog", { name: /Publicar versión 1\.0/i });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publicar versión" }));
+
+    expect(await screen.findByText("Versión publicada.")).toBeVisible();
+    expect(counters.getApproveCalls()).toBe(1);
+    expect(counters.getPublishCalls()).toBe(1);
+
+    unmount();
+    queryClient.clear();
+  });
+
+  it("si falla publicar tras aprobar, indica que quedó Aprobada y permite reintentar Publicar versión", async () => {
+    const counters = setupPublishableBackend({ failPublishOnce: true });
+    const { unmount, queryClient } = renderBuilder();
+    await screen.findByRole("region", { name: "Editor de versión" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Revisión y publicación/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+    expect(await screen.findByText("Verificado hace un momento")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publicar versión" }));
+    const dialog = await screen.findByRole("dialog", { name: /Publicar versión 1\.0/i });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publicar versión" }));
+
+    expect(
+      await within(dialog).findByText(/La versión quedó Aprobada, pero falló la publicación/i),
+    ).toBeVisible();
+    expect(counters.getApproveCalls()).toBe(1);
+    expect(counters.getPublishCalls()).toBe(1);
+
+    // Reintentar solo ejecuta publish
+    const retryPublishBtn = within(dialog).getByRole("button", { name: "Publicar versión" });
+    expect(retryPublishBtn).toBeEnabled();
+    fireEvent.click(retryPublishBtn);
+
+    expect(await screen.findByText("Versión publicada.")).toBeVisible();
+    expect(counters.getApproveCalls()).toBe(1);
+    expect(counters.getPublishCalls()).toBe(2);
+
+    unmount();
+    queryClient.clear();
+  });
+
+  it("H2a/b: marca obsoleto al actualizar queries de dimensiones, optionScores o scoringRules y re-verifica con datos frescos", async () => {
+    let rulesActive = true;
+    const baseDimension = {
+      id: 501,
+      versionTestId: 10,
+      subtestId: null,
+      codigoDimension: "MEM",
+      nombreDimension: "Memoria",
+      descripcion: null,
+      ordenPresentacion: 1,
+      puntajeMinimo: 0,
+      puntajeMaximo: 20,
+      activa: true,
+      creadoEn: "2026-06-26T10:00:00.000Z",
+    };
+    let dimensionList: Array<Record<string, unknown>> = [baseDimension];
+    const matrixRule = {
+      ...makeRuleWire(81, 20),
+      tipoRegla: "OPCION_DIMENSION",
+    };
+    const baseMatrixRows = [
+      { id: 1, reglaCalificacionId: 81, opcionId: 2001, dimensionResultadoId: 501, puntaje: 2, peso: 1, activa: true },
+      { id: 2, reglaCalificacionId: 81, opcionId: 2002, dimensionResultadoId: 501, puntaje: 1, peso: 1, activa: true },
+    ];
+
+    server.use(
+      http.get(`${API}/scoring/strategies`, () =>
+        HttpResponse.json(ok([implementedStrategy])),
+      ),
+      http.get(`${API}/tests`, () => HttpResponse.json(ok([makeTestWire(1)]))),
+      http.get(`${API}/tests/1/versions`, () =>
+        HttpResponse.json(ok([makeVersionWire(10, "Lea con atención")])),
+      ),
+      http.get(`${API}/test-versions/10/subtests`, () =>
+        HttpResponse.json(ok([makeSubtestWire(20, "MEM", "Memoria Visual", 1)])),
+      ),
+      http.get(`${API}/subtests/20/clone-template`, () =>
+        HttpResponse.json(ok(makeTemplateWire(20, "MEM"))),
+      ),
+      http.get(`${API}/subtests/20/scoring-rules`, () =>
+        HttpResponse.json(
+          ok([{ ...makeRuleWire(80, 20), activa: rulesActive }, matrixRule]),
+        ),
+      ),
+      http.get(`${API}/scoring-rules/81/option-scores`, () =>
+        HttpResponse.json(ok(baseMatrixRows)),
+      ),
+      http.get(`${API}/test-versions/10/dimensions`, () =>
+        HttpResponse.json(ok(dimensionList)),
+      ),
+      http.get(`${API}/catalogos/sexos`, () => HttpResponse.json(ok([]))),
+      http.get(`${API}/catalogos/carreras`, () => HttpResponse.json(ok([]))),
+      http.get(`${API}/test-versions/10/baremos`, () =>
+        HttpResponse.json(
+          ok([
+            {
+              id: 90,
+              versionTestId: 10,
+              dimensionResultadoId: null,
+              codigoBaremo: "BAR-TOT",
+              nombre: "Baremo total",
+              descripcion: null,
+              grupoNormativo: "General",
+              criterioEdadMinima: null,
+              criterioEdadMaxima: null,
+              criterioSexoId: null,
+              criterioCarreraId: null,
+              vigenteDesde: null,
+              vigenteHasta: null,
+              estado: "BORRADOR",
+              creadoPorId: "u1",
+              creadoEn: "2026-06-26T10:40:00.000Z",
+              aprobadoPorId: null,
+              aprobadoEn: null,
+            },
+          ]),
+        ),
+      ),
+      http.get(`${API}/baremos/90/ranges`, () =>
+        HttpResponse.json(
+          ok([
+            {
+              id: 100,
+              baremoId: 90,
+              puntajeMinimo: 0,
+              puntajeMaximo: 10,
+              percentil: 50,
+              categoria: "Medio",
+              interpretacion: "Normal",
+              recomendacion: "Ninguna",
+              orden: 1,
+            },
+          ]),
+        ),
+      ),
+    );
+
+    // staleTime largo (como en producción) para probar que Verificar siempre va por datos frescos
+    const { unmount, queryClient } = renderBuilder(1, 10, undefined, { staleTime: 30_000 });
+    await screen.findByRole("region", { name: "Editor de versión" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Revisión y publicación/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+    expect(await screen.findByText("Verificado hace un momento")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeEnabled();
+
+    // 1) Actualización en dimensions(10) -> obsoleto y Publicar deshabilitado
+    act(() => {
+      queryClient.setQueryData(instrumentKeys.dimensions(10), [
+        {
+          id: 501,
+          versionId: 10,
+          subtestId: null,
+          code: "MEM",
+          name: "Memoria actualizada",
+          description: null,
+          order: 1,
+          minScore: 0,
+          maxScore: 20,
+          active: true,
+          createdAt: "2026-06-26T10:00:00.000Z",
+        },
+      ]);
+    });
+    expect(await screen.findByText("Resultado obsoleto")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeDisabled();
+
+    // Re-verificar con datos frescos
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+    expect(await screen.findByText("Verificado hace un momento")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeEnabled();
+
+    // 2) Actualización en optionScores(81) -> obsoleto y Publicar deshabilitado
+    act(() => {
+      queryClient.setQueryData(instrumentKeys.optionScores(81), [
+        { id: 1, ruleId: 81, optionId: 2001, dimensionId: 501, score: 3, weight: 1, active: true },
+        { id: 2, ruleId: 81, optionId: 2002, dimensionId: 501, score: 1, weight: 1, active: true },
+      ]);
+    });
+    expect(await screen.findByText("Resultado obsoleto")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeDisabled();
+
+    // Re-verificar
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+    expect(await screen.findByText("Verificado hace un momento")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeEnabled();
+
+    // 3) Invalidación / actualización en scoringRules(20) -> obsoleto y Publicar deshabilitado
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: instrumentKeys.scoringRules(20) });
+    });
+    expect(await screen.findByText("Resultado obsoleto")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeDisabled();
+
+    // Si el servidor cambió la regla a inactiva (aunque la caché aún tenga staleTime largo),
+    // pulsar Verificar versión consulta fresco y detecta el error.
+    rulesActive = false;
+    dimensionList = [];
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+    expect(
+      await screen.findByText(/asociada a la regla #80, que está inactiva/i),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeDisabled();
+
+    unmount();
+    queryClient.clear();
+  });
+
+  it("H2c: en el confirm de PublishDialog, si la re-verificación falla no llama a approveVersion y muestra los nuevos errores", async () => {
+    const counters = setupPublishableBackend();
+    let deactivateRuleOnServer = false;
+
+    server.use(
+      http.get(`${API}/subtests/20/scoring-rules`, () =>
+        HttpResponse.json(ok([{ ...makeRuleWire(80, 20), activa: !deactivateRuleOnServer }])),
+      ),
+    );
+
+    const { unmount, queryClient } = renderBuilder(1, 10, undefined, { staleTime: 30_000 });
+    await screen.findByRole("region", { name: "Editor de versión" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Revisión y publicación/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+    expect(await screen.findByText("Verificado hace un momento")).toBeVisible();
+
+    // Abre el diálogo cuando la verificación pasó
+    fireEvent.click(screen.getByRole("button", { name: "Publicar versión" }));
+    const dialog = await screen.findByRole("dialog", { name: /Publicar versión 1\.0/i });
+
+    // Antes de confirmar, cambia el estado de calificación en el servidor
+    deactivateRuleOnServer = true;
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publicar versión" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(/verificación previa detectó errores/i);
+    expect(alert).toHaveTextContent(/regla #80, que está inactiva/i);
+    expect(counters.getApproveCalls()).toBe(0);
+    expect(counters.getPublishCalls()).toBe(0);
+    expect(within(dialog).getByRole("button", { name: "Publicar versión" })).toBeDisabled();
+
+    unmount();
+    queryClient.clear();
+  });
+
+  it("R3(a): desde APROBADO también re-verifica con datos frescos al confirmar y aborta sin llamar approve/publish si falla", async () => {
+    const counters = setupPublishableBackend({ initialStatus: "APROBADO" });
+    let deactivateRuleOnServer = false;
+
+    server.use(
+      http.get(`${API}/subtests/20/scoring-rules`, () =>
+        HttpResponse.json(ok([{ ...makeRuleWire(80, 20), activa: !deactivateRuleOnServer }])),
+      ),
+    );
+
+    const { unmount, queryClient } = renderBuilder(1, 10, undefined, { staleTime: 30_000 });
+    await screen.findByRole("region", { name: "Editor de versión" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Revisión y publicación/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+    expect(await screen.findByText("Verificado hace un momento")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publicar versión" }));
+    const dialog = await screen.findByRole("dialog", { name: /Publicar versión 1\.0/i });
+
+    deactivateRuleOnServer = true;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Publicar versión" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(/verificación previa detectó errores/i);
+    expect(alert).toHaveTextContent(/regla #80, que está inactiva/i);
+    expect(counters.getApproveCalls()).toBe(0);
+    expect(counters.getPublishCalls()).toBe(0);
+    expect(within(dialog).getByRole("button", { name: "Publicar versión" })).toBeDisabled();
+
+    unmount();
+    queryClient.clear();
+  });
+
+  it("R3(b): si falla un nuevo intento de Verificar versión, invalida el informe anterior, deshabilita Publicar y muestra el error", async () => {
+    setupPublishableBackend();
+    let failReload = false;
+
+    server.use(
+      http.get(`${API}/test-versions/10/subtests`, () => {
+        if (failReload) {
+          return HttpResponse.json({ success: false, message: "Error al recargar subtests" }, { status: 503 });
+        }
+        return HttpResponse.json(ok([makeSubtestWire(20, "MEM", "Memoria Visual", 1)]));
+      }),
+    );
+
+    const { unmount, queryClient } = renderBuilder();
+    await screen.findByRole("region", { name: "Editor de versión" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Revisión y publicación/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+    expect(await screen.findByText("Verificado hace un momento")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeEnabled();
+
+    failReload = true;
+    fireEvent.click(screen.getByRole("button", { name: "Verificar versión" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/Error al recargar subtests/i);
+    expect(screen.queryByText("Verificado hace un momento")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeDisabled();
+    expect(screen.queryByRole("region", { name: "Problemas de la versión" })).not.toBeInTheDocument();
+
+    unmount();
+    queryClient.clear();
+  });
+
+  it("H5: quick add hereda el tiempo por defecto del subtest y abre la pestaña Ítems con el nuevo ítem enfocado", async () => {
+    setupPublishableBackend();
+    server.use(
+      http.get(`${API}/subtests/20/clone-template`, () => {
+        const tpl = makeTemplateWire(20, "MEM");
+        tpl.items[0]!.timeLimitSeconds = 45;
+        return HttpResponse.json(ok(tpl));
+      }),
+    );
+
+    const { unmount, queryClient } = renderBuilder(1, 10, "subtest");
+    await screen.findByRole("region", { name: "Editor de versión" });
+
+    // Botón de Añadir ítem rápido en la barra contextual del subtest
+    fireEvent.click(screen.getByRole("button", { name: "Añadir ítem rápido" }));
+
+    expect(screen.getByRole("tab", { name: /Ítems/i })).toHaveAttribute("aria-selected", "true");
+    const docAfter = useBuilderStore.getState().document;
+    const addedItem = docAfter?.subtests[0]?.items[1];
+    expect(addedItem).toBeDefined();
+    expect(addedItem?.timeLimitSeconds).toBe(45);
+    expect(useBuilderStore.getState().selectedNode).toEqual({
+      kind: "item",
+      subtestDraftId: "sub-20",
+      itemDraftId: addedItem?.draftId,
+    });
 
     unmount();
     queryClient.clear();

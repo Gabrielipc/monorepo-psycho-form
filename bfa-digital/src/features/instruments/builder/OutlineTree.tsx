@@ -6,6 +6,7 @@ import {
   ArrowUp,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   FileText,
@@ -13,6 +14,7 @@ import {
   GripVertical,
   Layers,
   Lock,
+  PanelLeftOpen,
   Plus,
   RotateCcw,
   SlidersHorizontal,
@@ -23,7 +25,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../../app/components/ui/dropdown-menu";
 import { cn } from "../../../app/components/ui/utils";
@@ -35,12 +36,11 @@ import {
   type DocumentProblem,
   type DocumentSubtest,
   isActiveDraftNode,
-  ITEM_TEMPLATE_LIST,
-  type ItemTemplateId,
   nodeKeyOf,
   type ValidationReport,
   type VersionDocument,
 } from "../document";
+import { buildAddItemActions, NEW_ITEM_KINDS, type NewItemKind } from "./itemCreation";
 
 export interface OutlineTreeProps {
   document: VersionDocument;
@@ -52,6 +52,8 @@ export interface OutlineTreeProps {
   onSelectNode: (ref: DocumentNodeRef) => void;
   onDispatch: (action: DocumentAction) => void;
   onOpenReuseSubtest?: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   className?: string;
 }
 
@@ -164,6 +166,8 @@ export function OutlineTree({
   onSelectNode,
   onDispatch,
   onOpenReuseSubtest,
+  collapsed = false,
+  onToggleCollapse,
   className,
 }: OutlineTreeProps) {
   const isEditable = canEdit && !readOnly;
@@ -224,16 +228,14 @@ export function OutlineTree({
     setSubtestsGroupExpanded(true);
   };
 
-  const handleAddItem = (subtestDraftId: string, templateId?: ItemTemplateId) => {
+  const handleAddItem = (subtest: DocumentSubtest, kind: NewItemKind) => {
     if (!isEditable) return;
     const itemDraftId = createDefaultDraftId("item");
-    onDispatch(
-      templateId
-        ? { type: "ADD_ITEM", subtestDraftId, templateId, input: { draftId: itemDraftId } }
-        : { type: "ADD_ITEM", subtestDraftId, input: { draftId: itemDraftId } },
-    );
-    setCollapsedSubtestIds((prev) => ({ ...prev, [subtestDraftId]: false }));
-    onSelectNode({ kind: "item", subtestDraftId, itemDraftId });
+    for (const action of buildAddItemActions(subtest, kind, itemDraftId)) {
+      onDispatch(action);
+    }
+    setCollapsedSubtestIds((prev) => ({ ...prev, [subtest.draftId]: false }));
+    onSelectNode({ kind: "item", subtestDraftId: subtest.draftId, itemDraftId });
   };
 
   const toggleSubtestExpanded = (subtestDraftId: string) => {
@@ -331,14 +333,47 @@ export function OutlineTree({
   const publishRef: DocumentNodeRef = { kind: "publish" };
   const publishSelected = isSameNodeRef(selectedNode, publishRef);
 
+  if (collapsed) {
+    return (
+      <nav
+        aria-label="Estructura de la versión"
+        className={cn(
+          "flex min-w-0 overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-[var(--shadow-xs)] lg:h-full",
+          className,
+        )}
+      >
+        <button
+          type="button"
+          aria-label="Expandir estructura"
+          title="Expandir estructura"
+          aria-expanded={false}
+          onClick={onToggleCollapse}
+          className="flex w-full items-center justify-start gap-2 px-3 py-2 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:h-full lg:flex-col lg:items-center lg:justify-start lg:gap-3 lg:px-0 lg:py-3"
+        >
+          <PanelLeftOpen className="size-4 shrink-0" aria-hidden="true" />
+          <span className="text-[11px] font-semibold uppercase tracking-wider lg:rotate-180 lg:[writing-mode:vertical-rl]">
+            Estructura
+          </span>
+        </button>
+      </nav>
+    );
+  }
+
   return (
     <nav
       aria-label="Estructura de la versión"
       className={cn(
-        "flex h-full flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-card p-3 text-card-foreground shadow-[var(--shadow-xs)]",
+        "flex h-full min-w-0 overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-[var(--shadow-xs)]",
         className,
       )}
     >
+      <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+        <div className="px-0.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Estructura
+          </span>
+        </div>
+
       {/* Datos de versión */}
       <div
         className={cn(
@@ -399,7 +434,7 @@ export function OutlineTree({
               type="button"
               variant="ghost"
               size="icon"
-              aria-label="+ Nuevo subtest"
+              aria-label="Nuevosubtest"
               title="Nuevo subtest"
               disabled={!isEditable}
               onClick={handleAddSubtest}
@@ -704,28 +739,19 @@ export function OutlineTree({
                               )}
                             >
                               <Plus className="size-3.5" aria-hidden="true" />
-                              <span>+ Nuevo ítem</span>
+                              <span>Nuevo ítem</span>
                             </button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="start" className="w-72">
-                            <DropdownMenuItem onSelect={() => handleAddItem(subtest.draftId)}>
-                              <div className="flex flex-col gap-0.5">
-                                <span className="text-sm font-medium">Ítem en blanco</span>
-                                <span className="text-xs text-muted-foreground">
-                                  Configuración vacía desde cero
-                                </span>
-                              </div>
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            {ITEM_TEMPLATE_LIST.map((tpl) => (
+                            {NEW_ITEM_KINDS.map((option) => (
                               <DropdownMenuItem
-                                key={tpl.id}
-                                onSelect={() => handleAddItem(subtest.draftId, tpl.id)}
+                                key={option.kind}
+                                onSelect={() => handleAddItem(subtest, option.kind)}
                               >
                                 <div className="flex flex-col gap-0.5">
-                                  <span className="text-sm font-medium">{tpl.label}</span>
+                                  <span className="text-sm font-medium">{option.label}</span>
                                   <span className="text-xs text-muted-foreground">
-                                    {tpl.description}
+                                    {option.description}
                                   </span>
                                 </div>
                               </DropdownMenuItem>
@@ -822,6 +848,19 @@ export function OutlineTree({
         </button>
         <ValidationIcon severityOverride={publishSeverity} />
       </div>
+      </div>
+      {onToggleCollapse && (
+        <button
+          type="button"
+          aria-label="Contraer estructura"
+          title="Contraer estructura"
+          aria-expanded={true}
+          onClick={onToggleCollapse}
+          className="flex w-4 shrink-0 items-center justify-center border-l border-border/60 bg-muted/20 text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <ChevronLeft className="size-3.5" aria-hidden="true" />
+        </button>
+      )}
     </nav>
   );
 }

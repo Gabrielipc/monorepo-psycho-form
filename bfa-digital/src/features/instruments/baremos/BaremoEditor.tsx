@@ -29,8 +29,11 @@ import {
   type VersionDocument,
 } from "../document";
 import { catalogListQuery } from "../../catalogs/queries";
+import { StepFooter, type StepNavigationTarget } from "../builder/StepFooter";
 import { dimensionsQuery } from "../queries";
 import { RangeTable } from "./RangeTable";
+
+type BaremoPage = "header" | "ranges";
 
 export interface BaremoEditorProps {
   document: VersionDocument;
@@ -40,6 +43,10 @@ export interface BaremoEditorProps {
   canConfigureBaremos: boolean;
   onSelectBaremo: (baremoDraftId?: string) => void;
   onDispatch: (action: DocumentAction) => void;
+  navigation?: {
+    back?: StepNavigationTarget;
+    next?: StepNavigationTarget;
+  };
 }
 
 const NATIVE_SELECT_CLASS =
@@ -111,8 +118,10 @@ export function BaremoEditor({
   canConfigureBaremos,
   onSelectBaremo,
   onDispatch,
+  navigation,
 }: BaremoEditorProps) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [activePage, setActivePage] = useState<BaremoPage>("header");
 
   const codeId = useId();
   const nameId = useId();
@@ -152,6 +161,13 @@ export function BaremoEditor({
       null,
     [activeBaremos, selectedBaremoDraftId],
   );
+
+  const activeBaremoId = activeBaremo?.draftId ?? null;
+  const [trackedBaremoId, setTrackedBaremoId] = useState<string | null>(activeBaremoId);
+  if (trackedBaremoId !== activeBaremoId) {
+    setTrackedBaremoId(activeBaremoId);
+    setActivePage("header");
+  }
 
   const activeBaremoKey = activeBaremo
     ? nodeKeyOf({ kind: "baremos", baremoDraftId: activeBaremo.draftId })
@@ -245,8 +261,23 @@ export function BaremoEditor({
     activeBaremo.validTo !== null &&
     activeBaremo.validFrom > activeBaremo.validTo;
 
+  const activeRangesCount = activeBaremo
+    ? activeBaremo.ranges.filter(isActiveDraftNode).length
+    : 0;
+  const headerHasErrors =
+    activeErrors.some((problem) => problem.field !== "ranges") ||
+    minAgeOutOfRange ||
+    maxAgeOutOfRange ||
+    ageRangeInvalid ||
+    validityInvalid;
+  const headerHasWarnings =
+    !headerHasErrors && activeWarnings.some((problem) => problem.field !== "ranges");
+  const rangesHasErrors = activeErrors.some((problem) => problem.field === "ranges");
+  const rangesHasWarnings =
+    !rangesHasErrors && activeWarnings.some((problem) => problem.field === "ranges");
+
   return (
-    <div className="space-y-4" data-slot="baremo-editor">
+    <div className="min-w-0 space-y-4" data-slot="baremo-editor">
       {!canConfigureBaremos ? (
         <Alert className="border-status-info-border bg-status-info-bg text-status-info-fg">
           <ShieldAlert aria-hidden="true" />
@@ -267,20 +298,23 @@ export function BaremoEditor({
       ) : null}
 
       {activeBaremos.length === 0 || !activeBaremo ? (
-        <EmptyState
-          icon={<Layers className="size-6 text-muted-foreground" aria-hidden="true" />}
-          title="Sin baremos configurados"
-          description="Crea un baremo para definir la transformación de puntajes directos en percentiles y categorías clínicas."
-          action={
-            <Button
-              type="button"
-              disabled={!editable}
-              onClick={handleCreateBaremo}
-            >
-              Crear primer baremo
-            </Button>
-          }
-        />
+        <>
+          <EmptyState
+            icon={<Layers className="size-6 text-muted-foreground" aria-hidden="true" />}
+            title="Sin baremos configurados"
+            description="Crea un baremo para definir la transformación de puntajes directos en percentiles y categorías clínicas."
+            action={
+              <Button
+                type="button"
+                disabled={!editable}
+                onClick={handleCreateBaremo}
+              >
+                Crear primer baremo
+              </Button>
+            }
+          />
+          <StepFooter back={navigation?.back} next={navigation?.next} />
+        </>
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -339,8 +373,127 @@ export function BaremoEditor({
               disabled={!editable}
               onClick={handleCreateBaremo}
             >
-              + Nuevo baremo
+              Nuevo baremo
             </Button>
+          </div>
+
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <nav
+              aria-label="Secciones del baremo"
+              className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-muted/40 p-1"
+            >
+              <button
+                type="button"
+                aria-current={activePage === "header" ? "step" : undefined}
+                onClick={() => setActivePage("header")}
+                className={cn(
+                  "inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+                  activePage === "header"
+                    ? "bg-card text-foreground shadow-[var(--shadow-xs)]"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums",
+                    activePage === "header"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  1
+                </span>
+                <span>Encabezado</span>
+                {headerHasErrors ? (
+                  <AlertCircle
+                    className="size-3.5 shrink-0 text-status-danger-fg"
+                    aria-label="Con errores en encabezado"
+                  />
+                ) : headerHasWarnings ? (
+                  <AlertTriangle
+                    className="size-3.5 shrink-0 text-status-warning-fg"
+                    aria-label="Con advertencias en encabezado"
+                  />
+                ) : null}
+              </button>
+
+              <button
+                type="button"
+                aria-current={activePage === "ranges" ? "step" : undefined}
+                onClick={() => setActivePage("ranges")}
+                className={cn(
+                  "inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+                  activePage === "ranges"
+                    ? "bg-card text-foreground shadow-[var(--shadow-xs)]"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums",
+                    activePage === "ranges"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  2
+                </span>
+                <span>Rangos</span>
+                <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground tabular-nums">
+                  {activeRangesCount}
+                </span>
+                {rangesHasErrors ? (
+                  <AlertCircle
+                    className="size-3.5 shrink-0 text-status-danger-fg"
+                    aria-label="Con errores en rangos"
+                  />
+                ) : rangesHasWarnings ? (
+                  <AlertTriangle
+                    className="size-3.5 shrink-0 text-status-warning-fg"
+                    aria-label="Con advertencias en rangos"
+                  />
+                ) : null}
+              </button>
+            </nav>
+
+            <div className="flex flex-col items-end gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!canDeleteBaremo}
+                aria-describedby={activeBaremo.id !== null ? deleteHintId : undefined}
+                title={
+                  activeBaremo.id !== null
+                    ? PERSISTED_BAREMO_LOCK_MESSAGE
+                    : !editable
+                      ? "Edición bloqueada en modo solo lectura"
+                      : "Eliminar baremo local sin guardar"
+                }
+                onClick={() => {
+                  if (canDeleteBaremo) {
+                    setConfirmDeleteOpen(true);
+                  }
+                }}
+                className={cn(
+                  canDeleteBaremo &&
+                    "border-status-danger-border text-status-danger-fg hover:bg-status-danger-bg",
+                )}
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+                <span>Eliminar baremo</span>
+              </Button>
+              {activeBaremo.id !== null && (
+                <p
+                  id={deleteHintId}
+                  className="max-w-xs text-right text-xs text-muted-foreground"
+                >
+                  {PERSISTED_BAREMO_LOCK_MESSAGE}
+                </p>
+              )}
+            </div>
           </div>
 
           {activeProblems.length > 0 && (
@@ -377,323 +530,293 @@ export function BaremoEditor({
             </Alert>
           )}
 
-          <div className="rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-xs)] space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
-              <div>
-                <h2 className="text-base font-semibold text-foreground">
-                  Configuración del baremo
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  Define el identificador, grupo normativo y descripción del baremo activo.
-                </p>
-              </div>
+          {activePage === "header" ? (
+            <>
+              <div className="rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-xs)] space-y-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor={codeId} className="text-sm font-medium text-foreground">
+                      Código <span className="text-status-danger-fg">*</span>
+                    </Label>
+                    <Input
+                      id={codeId}
+                      value={activeBaremo.code}
+                      disabled={!editable}
+                      aria-invalid={Boolean(codeError) || undefined}
+                      placeholder="Ej. BAR-GENERAL"
+                      onChange={(event) => updateBaremo({ code: event.target.value })}
+                      className={cn(
+                        "font-mono",
+                        codeError &&
+                          "border-status-danger-solid ring-2 ring-status-danger-bg",
+                      )}
+                    />
+                    {codeError && (
+                      <p className="flex items-center gap-1 text-xs text-status-danger-fg">
+                        <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>{codeError.message}</span>
+                      </p>
+                    )}
+                  </div>
 
-              <div className="flex flex-col items-end gap-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!canDeleteBaremo}
-                  aria-describedby={activeBaremo.id !== null ? deleteHintId : undefined}
-                  title={
-                    activeBaremo.id !== null
-                      ? PERSISTED_BAREMO_LOCK_MESSAGE
-                      : !editable
-                        ? "Edición bloqueada en modo solo lectura"
-                        : "Eliminar baremo local sin guardar"
-                  }
-                  onClick={() => {
-                    if (canDeleteBaremo) {
-                      setConfirmDeleteOpen(true);
-                    }
-                  }}
-                  className={cn(
-                    canDeleteBaremo &&
-                      "border-status-danger-border text-status-danger-fg hover:bg-status-danger-bg",
-                  )}
+                  <div className="space-y-1.5">
+                    <Label htmlFor={nameId} className="text-sm font-medium text-foreground">
+                      Nombre <span className="text-status-danger-fg">*</span>
+                    </Label>
+                    <Input
+                      id={nameId}
+                      value={activeBaremo.name}
+                      disabled={!editable}
+                      aria-invalid={Boolean(nameError) || undefined}
+                      placeholder="Ej. Baremo General Adultos"
+                      onChange={(event) => updateBaremo({ name: event.target.value })}
+                      className={cn(
+                        nameError &&
+                          "border-status-danger-solid ring-2 ring-status-danger-bg",
+                      )}
+                    />
+                    {nameError && (
+                      <p className="flex items-center gap-1 text-xs text-status-danger-fg">
+                        <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>{nameError.message}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-2">
+                    <Label htmlFor={groupId} className="text-sm font-medium text-foreground">
+                      Grupo normativo
+                    </Label>
+                    <Input
+                      id={groupId}
+                      value={activeBaremo.normativeGroup}
+                      disabled={!editable}
+                      placeholder="Ej. General / Universitarios"
+                      onChange={(event) => updateBaremo({ normativeGroup: event.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor={descId} className="text-sm font-medium text-foreground">
+                    Descripción
+                  </Label>
+                  <Textarea
+                    id={descId}
+                    rows={2}
+                    value={activeBaremo.description}
+                    disabled={!editable}
+                    placeholder="Criterios de aplicación, muestra normativa y notas clínicas..."
+                    onChange={(event) => updateBaremo({ description: event.target.value })}
+                  />
+                </div>
+
+                <fieldset
+                  className="space-y-3 border-t border-border pt-4"
+                  data-slot="baremo-criteria"
+                  aria-describedby={criteriaHintId}
                 >
-                  <Trash2 className="size-4" aria-hidden="true" />
-                  <span>Eliminar baremo</span>
-                </Button>
-                {activeBaremo.id !== null && (
-                  <p
-                    id={deleteHintId}
-                    className="max-w-xs text-right text-xs text-muted-foreground"
-                  >
-                    {PERSISTED_BAREMO_LOCK_MESSAGE}
+                  <legend className="text-sm font-semibold text-foreground">
+                    Escala y criterios de aplicación
+                  </legend>
+                  <p id={criteriaHintId} className="text-xs text-muted-foreground">
+                    Al calificar se usa el baremo más específico que aplica al participante (edad, sexo,
+                    carrera y fecha).
                   </p>
-                )}
-              </div>
-            </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div className="space-y-1.5">
-                <Label htmlFor={codeId} className="text-sm font-medium text-foreground">
-                  Código <span className="text-status-danger-fg">*</span>
-                </Label>
-                <Input
-                  id={codeId}
-                  value={activeBaremo.code}
-                  disabled={!editable}
-                  aria-invalid={Boolean(codeError) || undefined}
-                  placeholder="Ej. BAR-GENERAL"
-                  onChange={(event) => updateBaremo({ code: event.target.value })}
-                  className={cn(
-                    "font-mono",
-                    codeError &&
-                      "border-status-danger-solid ring-2 ring-status-danger-bg",
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="space-y-1.5 md:col-span-2">
+                      <Label htmlFor={scaleId} className="text-sm font-medium text-foreground">
+                        Escala
+                      </Label>
+                      <select
+                        id={scaleId}
+                        value={activeBaremo.dimensionId === null ? "" : String(activeBaremo.dimensionId)}
+                        disabled={!editable}
+                        onChange={(event) =>
+                          updateBaremo({ dimensionId: parseCatalogId(event.target.value) })
+                        }
+                        className={NATIVE_SELECT_CLASS}
+                      >
+                        <option value="">Total de la versión</option>
+                        {scaleOptions.map((option) => (
+                          <option key={option.id} value={String(option.id)}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      {dimensions.isError && (
+                        <p className="text-xs text-status-warning-fg">
+                          No se pudieron cargar las escalas de la versión.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor={minAgeId} className="text-sm font-medium text-foreground">
+                        Edad mínima
+                      </Label>
+                      <Input
+                        id={minAgeId}
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={MAX_AGE_CRITERION}
+                        step={1}
+                        value={activeBaremo.minAge ?? ""}
+                        disabled={!editable}
+                        aria-invalid={minAgeOutOfRange || ageRangeInvalid || undefined}
+                        placeholder="Sin mínimo"
+                        onChange={(event) => updateBaremo({ minAge: parseAgeInput(event.target.value) })}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor={maxAgeId} className="text-sm font-medium text-foreground">
+                        Edad máxima
+                      </Label>
+                      <Input
+                        id={maxAgeId}
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={MAX_AGE_CRITERION}
+                        step={1}
+                        value={activeBaremo.maxAge ?? ""}
+                        disabled={!editable}
+                        aria-invalid={maxAgeOutOfRange || ageRangeInvalid || undefined}
+                        placeholder="Sin máximo"
+                        onChange={(event) => updateBaremo({ maxAge: parseAgeInput(event.target.value) })}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor={sexId} className="text-sm font-medium text-foreground">
+                        Sexo
+                      </Label>
+                      <select
+                        id={sexId}
+                        value={activeBaremo.sexId === null ? "" : String(activeBaremo.sexId)}
+                        disabled={!editable}
+                        onChange={(event) => updateBaremo({ sexId: parseCatalogId(event.target.value) })}
+                        className={NATIVE_SELECT_CLASS}
+                      >
+                        <option value="">Cualquiera</option>
+                        {sexOptions.map((option) => (
+                          <option key={option.id} value={String(option.id)}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor={careerId} className="text-sm font-medium text-foreground">
+                        Carrera
+                      </Label>
+                      <select
+                        id={careerId}
+                        value={activeBaremo.careerId === null ? "" : String(activeBaremo.careerId)}
+                        disabled={!editable}
+                        onChange={(event) =>
+                          updateBaremo({ careerId: parseCatalogId(event.target.value) })
+                        }
+                        className={NATIVE_SELECT_CLASS}
+                      >
+                        <option value="">Cualquiera</option>
+                        {careerOptions.map((option) => (
+                          <option key={option.id} value={String(option.id)}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor={validFromId} className="text-sm font-medium text-foreground">
+                        Vigente desde
+                      </Label>
+                      <Input
+                        id={validFromId}
+                        type="date"
+                        value={activeBaremo.validFrom ?? ""}
+                        disabled={!editable}
+                        aria-invalid={validityInvalid || undefined}
+                        onChange={(event) => updateBaremo({ validFrom: event.target.value || null })}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor={validToId} className="text-sm font-medium text-foreground">
+                        Vigente hasta
+                      </Label>
+                      <Input
+                        id={validToId}
+                        type="date"
+                        value={activeBaremo.validTo ?? ""}
+                        disabled={!editable}
+                        aria-invalid={validityInvalid || undefined}
+                        onChange={(event) => updateBaremo({ validTo: event.target.value || null })}
+                      />
+                    </div>
+                  </div>
+
+                  {(minAgeOutOfRange || maxAgeOutOfRange || ageRangeInvalid || validityInvalid) && (
+                    <ul
+                      role="alert"
+                      className="space-y-1 text-xs text-status-danger-fg"
+                      data-slot="baremo-criteria-errors"
+                    >
+                      {(minAgeOutOfRange || maxAgeOutOfRange) && (
+                        <li className="flex items-center gap-1">
+                          <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                          <span>Las edades deben ser números enteros entre 0 y 120.</span>
+                        </li>
+                      )}
+                      {ageRangeInvalid && (
+                        <li className="flex items-center gap-1">
+                          <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                          <span>La edad mínima no puede ser mayor que la edad máxima.</span>
+                        </li>
+                      )}
+                      {validityInvalid && (
+                        <li className="flex items-center gap-1">
+                          <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                          <span>La fecha de inicio de vigencia no puede ser posterior a la de fin.</span>
+                        </li>
+                      )}
+                    </ul>
                   )}
-                />
-                {codeError && (
-                  <p className="flex items-center gap-1 text-xs text-status-danger-fg">
-                    <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span>{codeError.message}</span>
-                  </p>
-                )}
+                </fieldset>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor={nameId} className="text-sm font-medium text-foreground">
-                  Nombre <span className="text-status-danger-fg">*</span>
-                </Label>
-                <Input
-                  id={nameId}
-                  value={activeBaremo.name}
-                  disabled={!editable}
-                  aria-invalid={Boolean(nameError) || undefined}
-                  placeholder="Ej. Baremo General Adultos"
-                  onChange={(event) => updateBaremo({ name: event.target.value })}
-                  className={cn(
-                    nameError &&
-                      "border-status-danger-solid ring-2 ring-status-danger-bg",
-                  )}
-                />
-                {nameError && (
-                  <p className="flex items-center gap-1 text-xs text-status-danger-fg">
-                    <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span>{nameError.message}</span>
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor={groupId} className="text-sm font-medium text-foreground">
-                  Grupo normativo
-                </Label>
-                <Input
-                  id={groupId}
-                  value={activeBaremo.normativeGroup}
-                  disabled={!editable}
-                  placeholder="Ej. General / Universitarios"
-                  onChange={(event) => updateBaremo({ normativeGroup: event.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor={descId} className="text-sm font-medium text-foreground">
-                Descripción
-              </Label>
-              <Textarea
-                id={descId}
-                rows={2}
-                value={activeBaremo.description}
-                disabled={!editable}
-                placeholder="Criterios de aplicación, muestra normativa y notas clínicas..."
-                onChange={(event) => updateBaremo({ description: event.target.value })}
+              <StepFooter
+                back={navigation?.back}
+                next={{
+                  label: "Rangos",
+                  onSelect: () => setActivePage("ranges"),
+                }}
               />
-            </div>
+            </>
+          ) : (
+            <>
+              <RangeTable
+                baremo={activeBaremo}
+                readOnly={readOnly}
+                canConfigureBaremos={canConfigureBaremos}
+                problems={activeProblems}
+                onDispatch={onDispatch}
+              />
 
-            <fieldset
-              className="space-y-3 border-t border-border pt-4"
-              data-slot="baremo-criteria"
-              aria-describedby={criteriaHintId}
-            >
-              <legend className="text-sm font-semibold text-foreground">
-                Escala y criterios de aplicación
-              </legend>
-              <p id={criteriaHintId} className="text-xs text-muted-foreground">
-                Al calificar se usa el baremo más específico que aplica al participante (edad, sexo,
-                carrera y fecha).
-              </p>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div className="space-y-1.5 md:col-span-3">
-                  <Label htmlFor={scaleId} className="text-sm font-medium text-foreground">
-                    Escala
-                  </Label>
-                  <select
-                    id={scaleId}
-                    value={activeBaremo.dimensionId === null ? "" : String(activeBaremo.dimensionId)}
-                    disabled={!editable}
-                    onChange={(event) =>
-                      updateBaremo({ dimensionId: parseCatalogId(event.target.value) })
-                    }
-                    className={NATIVE_SELECT_CLASS}
-                  >
-                    <option value="">Total de la versión</option>
-                    {scaleOptions.map((option) => (
-                      <option key={option.id} value={String(option.id)}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                  {dimensions.isError && (
-                    <p className="text-xs text-status-warning-fg">
-                      No se pudieron cargar las escalas de la versión.
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor={minAgeId} className="text-sm font-medium text-foreground">
-                    Edad mínima
-                  </Label>
-                  <Input
-                    id={minAgeId}
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={MAX_AGE_CRITERION}
-                    step={1}
-                    value={activeBaremo.minAge ?? ""}
-                    disabled={!editable}
-                    aria-invalid={minAgeOutOfRange || ageRangeInvalid || undefined}
-                    placeholder="Sin mínimo"
-                    onChange={(event) => updateBaremo({ minAge: parseAgeInput(event.target.value) })}
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor={maxAgeId} className="text-sm font-medium text-foreground">
-                    Edad máxima
-                  </Label>
-                  <Input
-                    id={maxAgeId}
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={MAX_AGE_CRITERION}
-                    step={1}
-                    value={activeBaremo.maxAge ?? ""}
-                    disabled={!editable}
-                    aria-invalid={maxAgeOutOfRange || ageRangeInvalid || undefined}
-                    placeholder="Sin máximo"
-                    onChange={(event) => updateBaremo({ maxAge: parseAgeInput(event.target.value) })}
-                  />
-                </div>
-
-                <div className="hidden md:block" aria-hidden="true" />
-
-                <div className="space-y-1.5">
-                  <Label htmlFor={sexId} className="text-sm font-medium text-foreground">
-                    Sexo
-                  </Label>
-                  <select
-                    id={sexId}
-                    value={activeBaremo.sexId === null ? "" : String(activeBaremo.sexId)}
-                    disabled={!editable}
-                    onChange={(event) => updateBaremo({ sexId: parseCatalogId(event.target.value) })}
-                    className={NATIVE_SELECT_CLASS}
-                  >
-                    <option value="">Cualquiera</option>
-                    {sexOptions.map((option) => (
-                      <option key={option.id} value={String(option.id)}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor={careerId} className="text-sm font-medium text-foreground">
-                    Carrera
-                  </Label>
-                  <select
-                    id={careerId}
-                    value={activeBaremo.careerId === null ? "" : String(activeBaremo.careerId)}
-                    disabled={!editable}
-                    onChange={(event) =>
-                      updateBaremo({ careerId: parseCatalogId(event.target.value) })
-                    }
-                    className={NATIVE_SELECT_CLASS}
-                  >
-                    <option value="">Cualquiera</option>
-                    {careerOptions.map((option) => (
-                      <option key={option.id} value={String(option.id)}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="hidden md:block" aria-hidden="true" />
-
-                <div className="space-y-1.5">
-                  <Label htmlFor={validFromId} className="text-sm font-medium text-foreground">
-                    Vigente desde
-                  </Label>
-                  <Input
-                    id={validFromId}
-                    type="date"
-                    value={activeBaremo.validFrom ?? ""}
-                    disabled={!editable}
-                    aria-invalid={validityInvalid || undefined}
-                    onChange={(event) => updateBaremo({ validFrom: event.target.value || null })}
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor={validToId} className="text-sm font-medium text-foreground">
-                    Vigente hasta
-                  </Label>
-                  <Input
-                    id={validToId}
-                    type="date"
-                    value={activeBaremo.validTo ?? ""}
-                    disabled={!editable}
-                    aria-invalid={validityInvalid || undefined}
-                    onChange={(event) => updateBaremo({ validTo: event.target.value || null })}
-                  />
-                </div>
-              </div>
-
-              {(minAgeOutOfRange || maxAgeOutOfRange || ageRangeInvalid || validityInvalid) && (
-                <ul
-                  role="alert"
-                  className="space-y-1 text-xs text-status-danger-fg"
-                  data-slot="baremo-criteria-errors"
-                >
-                  {(minAgeOutOfRange || maxAgeOutOfRange) && (
-                    <li className="flex items-center gap-1">
-                      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span>Las edades deben ser números enteros entre 0 y 120.</span>
-                    </li>
-                  )}
-                  {ageRangeInvalid && (
-                    <li className="flex items-center gap-1">
-                      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span>La edad mínima no puede ser mayor que la edad máxima.</span>
-                    </li>
-                  )}
-                  {validityInvalid && (
-                    <li className="flex items-center gap-1">
-                      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span>La fecha de inicio de vigencia no puede ser posterior a la de fin.</span>
-                    </li>
-                  )}
-                </ul>
-              )}
-            </fieldset>
-          </div>
-
-          <RangeTable
-            baremo={activeBaremo}
-            readOnly={readOnly}
-            canConfigureBaremos={canConfigureBaremos}
-            problems={activeProblems}
-            onDispatch={onDispatch}
-          />
+              <StepFooter
+                back={{
+                  label: "Encabezado",
+                  onSelect: () => setActivePage("header"),
+                }}
+                next={navigation?.next}
+              />
+            </>
+          )}
 
           <ConfirmDialog
             open={confirmDeleteOpen}

@@ -13,6 +13,7 @@ import {
   type DocumentBaremo,
   type VersionDocument,
 } from "../../document";
+import type { StepNavigationTarget } from "../../builder/StepFooter";
 import { BaremoEditor } from "../BaremoEditor";
 
 const API = "http://localhost:8080";
@@ -226,6 +227,10 @@ interface HarnessProps {
   readOnly?: boolean;
   canConfigureBaremos?: boolean;
   onActionSpy?: (action: DocumentAction) => void;
+  navigation?: {
+    back?: StepNavigationTarget;
+    next?: StepNavigationTarget;
+  };
 }
 
 function BaremoEditorHarness({
@@ -234,6 +239,7 @@ function BaremoEditorHarness({
   readOnly = false,
   canConfigureBaremos = true,
   onActionSpy,
+  navigation,
 }: HarnessProps) {
   const [doc, setDoc] = useState<VersionDocument>(initialDoc);
   const [selectedId, setSelectedId] = useState<string | undefined>(initialSelectedId);
@@ -259,6 +265,7 @@ function BaremoEditorHarness({
         canConfigureBaremos={canConfigureBaremos}
         onSelectBaremo={setSelectedId}
         onDispatch={handleDispatch}
+        navigation={navigation}
       />
     </QueryClientProvider>
   );
@@ -283,6 +290,10 @@ describe("BaremoEditor & RangeTable", () => {
 
     expect(screen.getByLabelText(/Código/i)).toHaveValue("BAR-1");
     expect(screen.getByLabelText(/Nombre/i)).toHaveValue("Baremo 1");
+    expect(screen.getByRole("button", { name: /Encabezado/i })).toHaveAttribute("aria-current", "step");
+
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente: Rangos" }));
+    expect(screen.getByRole("button", { name: /Rangos/i })).toHaveAttribute("aria-current", "step");
     expect(screen.getByRole("button", { name: "+ Añadir rango" })).toBeEnabled();
   });
 
@@ -345,6 +356,8 @@ describe("BaremoEditor & RangeTable", () => {
         onActionSpy={(action) => dispatched.push(action)}
       />,
     );
+
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente: Rangos" }));
 
     const addRangeBtn = screen.getByRole("button", { name: "+ Añadir rango" });
     fireEvent.click(addRangeBtn);
@@ -434,6 +447,13 @@ describe("BaremoEditor & RangeTable", () => {
       />,
     );
 
+    fireEvent.click(
+      within(screen.getByRole("navigation", { name: "Secciones del baremo" })).getByRole(
+        "button",
+        { name: /Rangos/i },
+      ),
+    );
+
     // 1) Solapamiento: cambiar minScore de fila 2 a 8 (solapa con 0..10)
     fireEvent.change(screen.getByLabelText("Puntaje mínimo rango 2"), {
       target: { value: "8" },
@@ -514,6 +534,9 @@ describe("BaremoEditor & RangeTable", () => {
       />,
     );
 
+    const sectionsNav = () => screen.getByRole("navigation", { name: "Secciones del baremo" });
+    fireEvent.click(within(sectionsNav()).getByRole("button", { name: /Rangos/i }));
+
     // Rango persistido bloqueado; rango local habilitado
     expect(screen.getByRole("button", { name: "Eliminar rango Superior" })).toBeDisabled();
     expect(
@@ -546,7 +569,8 @@ describe("BaremoEditor & RangeTable", () => {
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
-    expect(screen.getByLabelText(/Código/i)).toHaveValue("BAR-LOC");
+    // Sigue en Rangos porque no se eliminó el baremo
+    expect(screen.getByRole("button", { name: /Rangos/i })).toHaveAttribute("aria-current", "step");
 
     // Confirmar eliminación en ConfirmDialog
     fireEvent.click(screen.getByRole("button", { name: "Eliminar baremo" }));
@@ -564,7 +588,8 @@ describe("BaremoEditor & RangeTable", () => {
       baremoDraftId: "bar-local",
     });
 
-    // Ahora queda seleccionado el baremo persistido cuyo botón eliminar está deshabilitado con explicación
+    // Al cambiar al baremo persistido vuelve a "Encabezado" y su botón eliminar está deshabilitado con explicación
+    expect(screen.getByRole("button", { name: /Encabezado/i })).toHaveAttribute("aria-current", "step");
     expect(screen.getByLabelText(/Código/i)).toHaveValue("BAR-PERS");
     const persistedDeleteBtn = screen.getByRole("button", { name: "Eliminar baremo" });
     expect(persistedDeleteBtn).toBeDisabled();
@@ -596,13 +621,17 @@ describe("BaremoEditor & RangeTable", () => {
     const permissionAlert = screen.getByRole("alert");
     expect(permissionAlert).toHaveTextContent(/BAREMO_CONFIGURAR/i);
 
-    expect(screen.getByRole("button", { name: "+ Nuevo baremo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Nuevo baremo" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Eliminar baremo" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "+ Añadir rango" })).toBeDisabled();
     expect(screen.getByLabelText(/Código/i)).toBeDisabled();
     expect(screen.getByLabelText(/Nombre/i)).toBeDisabled();
     expect(screen.getByLabelText(/Grupo normativo/i)).toBeDisabled();
     expect(screen.getByLabelText(/Descripción/i)).toBeDisabled();
+
+    // Se puede cambiar a Rangos en solo lectura pero el botón de añadir sigue deshabilitado
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente: Rangos" }));
+    expect(screen.getByRole("button", { name: "+ Añadir rango" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Atrás: Encabezado" }));
 
     // También bloqueado cuando readOnly = true aunque tenga permiso
     const docWithRange = createTestDocument([
@@ -639,7 +668,13 @@ describe("BaremoEditor & RangeTable", () => {
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent(/solo lectura/i);
-    expect(screen.getByRole("button", { name: "+ Nuevo baremo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Nuevo baremo" })).toBeDisabled();
+    fireEvent.click(
+      within(screen.getByRole("navigation", { name: "Secciones del baremo" })).getByRole(
+        "button",
+        { name: /Rangos/i },
+      ),
+    );
     expect(screen.getByRole("button", { name: "+ Añadir rango" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Eliminar rango Medio" })).toBeDisabled();
     expect(screen.getByLabelText("Categoría rango 1")).toBeDisabled();
@@ -790,5 +825,154 @@ describe("BaremoEditor & RangeTable", () => {
     ]) {
       expect(screen.getByLabelText(label)).toBeDisabled();
     }
+  });
+
+  it("navega con StepFooter entre Escalas, Encabezado, Rangos y Publicación (y solo navigation en estado vacío)", () => {
+    const onBackToDimensions = vi.fn();
+    const onNextToPublish = vi.fn();
+
+    const { unmount } = render(
+      <BaremoEditorHarness
+        initialDoc={createTestDocument([])}
+        navigation={{
+          back: { label: "Escalas", onSelect: onBackToDimensions },
+          next: { label: "Publicar", onSelect: onNextToPublish },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Sin baremos configurados")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Atrás: Escalas" }));
+    expect(onBackToDimensions).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente: Publicar" }));
+    expect(onNextToPublish).toHaveBeenCalledTimes(1);
+    unmount();
+
+    onBackToDimensions.mockReset();
+    onNextToPublish.mockReset();
+
+    render(
+      <BaremoEditorHarness
+        initialDoc={createTestDocument([makeLocalBaremo()])}
+        initialSelectedId="bar-local-1"
+        navigation={{
+          back: { label: "Escalas", onSelect: onBackToDimensions },
+          next: { label: "Publicar", onSelect: onNextToPublish },
+        }}
+      />,
+    );
+
+    // Página Encabezado: back = navigation.back, next = Rangos
+    const backToDimensions = screen.getByRole("button", { name: "Atrás: Escalas" });
+    fireEvent.click(backToDimensions);
+    expect(onBackToDimensions).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente: Rangos" }));
+    expect(screen.getByRole("button", { name: /Rangos/i })).toHaveAttribute("aria-current", "step");
+    expect(screen.queryByLabelText(/Código/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Añadir rango" })).toBeInTheDocument();
+
+    // Página Rangos: back = Encabezado, next = navigation.next
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente: Publicar" }));
+    expect(onNextToPublish).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Atrás: Encabezado" }));
+    expect(screen.getByRole("button", { name: /Encabezado/i })).toHaveAttribute("aria-current", "step");
+    expect(screen.getByLabelText(/Código/i)).toBeInTheDocument();
+  });
+
+  it('vuelve a la página "Encabezado" al cambiar de baremo seleccionado', () => {
+    const baremo1 = makeLocalBaremo({ draftId: "bar-1", code: "BAR-1", name: "Primero" });
+    const baremo2 = makeLocalBaremo({ draftId: "bar-2", code: "BAR-2", name: "Segundo" });
+
+    render(
+      <BaremoEditorHarness
+        initialDoc={createTestDocument([baremo1, baremo2])}
+        initialSelectedId="bar-1"
+      />,
+    );
+
+    const sectionsNav = () => screen.getByRole("navigation", { name: "Secciones del baremo" });
+    fireEvent.click(within(sectionsNav()).getByRole("button", { name: /Rangos/i }));
+    expect(within(sectionsNav()).getByRole("button", { name: /Rangos/i })).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+
+    // Cambiar al segundo baremo resetea a Encabezado
+    fireEvent.click(screen.getByRole("tab", { name: /Segundo/i }));
+    expect(within(sectionsNav()).getByRole("button", { name: /Encabezado/i })).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+    expect(screen.getByLabelText(/Código/i)).toHaveValue("BAR-2");
+    expect(screen.queryByRole("button", { name: "+ Añadir rango" })).not.toBeInTheDocument();
+  });
+
+  it("mantiene visibles los errores del encabezado en la vista de Rangos y muestra indicadores en las pestañas de página", () => {
+    const baremoWithMixedErrors = makeLocalBaremo({
+      code: "",
+      ranges: [
+        {
+          id: null,
+          draftId: "rng-1",
+          status: "CREATED",
+          minScore: 0,
+          maxScore: 10,
+          percentile: 50,
+          category: "",
+          interpretation: "",
+          recommendation: "",
+          order: 1,
+        },
+      ],
+    });
+
+    render(
+      <BaremoEditorHarness
+        initialDoc={createTestDocument([baremoWithMixedErrors])}
+        initialSelectedId="bar-local-1"
+      />,
+    );
+
+    const sectionsNav = screen.getByRole("navigation", { name: "Secciones del baremo" });
+    const headerStep = within(sectionsNav).getByRole("button", { name: /Encabezado/i });
+    const rangesStep = within(sectionsNav).getByRole("button", { name: /Rangos/i });
+    expect(within(headerStep).getByLabelText("Con errores en encabezado")).toBeInTheDocument();
+    expect(within(rangesStep).getByLabelText("Con errores en rangos")).toBeInTheDocument();
+
+    // Ir a Rangos: los errores del encabezado siguen visibles en el resumen y en el indicador de la pestaña
+    fireEvent.click(rangesStep);
+    expect(screen.getByRole("alert")).toHaveTextContent(/El código del baremo es obligatorio/i);
+    expect(
+      within(
+        within(sectionsNav).getByRole("button", { name: /Encabezado/i }),
+      ).getByLabelText("Con errores en encabezado"),
+    ).toBeInTheDocument();
+  });
+
+  it("usa layout de máximo 2 columnas en Encabezado y contenedor overflow-x-auto con min-w-0 en RangeTable", () => {
+    const { container } = render(
+      <BaremoEditorHarness
+        initialDoc={createTestDocument([makeLocalBaremo()])}
+        initialSelectedId="bar-local-1"
+      />,
+    );
+
+    expect(container.querySelector(".md\\:grid-cols-3")).toBeNull();
+    expect(container.querySelectorAll(".md\\:grid-cols-2").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("Configuración del baremo")).not.toBeInTheDocument();
+
+    fireEvent.click(
+      within(screen.getByRole("navigation", { name: "Secciones del baremo" })).getByRole(
+        "button",
+        { name: /Rangos/i },
+      ),
+    );
+    const rangeWrapper = container.querySelector('[data-slot="baremo-range-table"]');
+    expect(rangeWrapper).toHaveClass("min-w-0");
+    const scrollBox = rangeWrapper?.querySelector(".overflow-x-auto");
+    expect(scrollBox).not.toBeNull();
+    expect(scrollBox).toHaveClass("min-w-0");
   });
 });
