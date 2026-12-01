@@ -39,7 +39,7 @@ AREAS = [
     ("Cp", "Computacional", "Ing. de Sistemas, Estadística, Actuaría"),
     ("C", "Comercial", "Administración, Comercio, Banca"),
     ("E", "Ejecutiva", "Administración de Empresas, Gestión Pública"),
-    ("P", "Persuasiva", "Derecho, Marketing, Comunicación"),
+    ("P", "Persuasivo", "Derecho, Marketing, Comunicación"),
     ("L", "Lingüística", "Periodismo, Letras, Traducción"),
     ("H", "Humanitaria", "Trabajo Social, Psicología, Educación"),
     ("A", "Artística", "Bellas Artes, Diseño, Arquitectura"),
@@ -47,12 +47,17 @@ AREAS = [
 ]
 AREA_CODES = [code for code, _, _ in AREAS]
 
+# Texto de la hoja de aplicacion. Solo se adapta la forma de marcar: rodear el 1 o el 2 pasa a elegir la ocupacion,
+# rodear ambos numeros pasa a "Ambas" y tachar las dos ocupaciones pasa a "Ninguna". La hoja dice "la diferencia de
+# salarios de prestigio"; se lee como "de salarios o de prestigio".
 INSTRUCTIONS = (
-    "En cada par aparecen dos ocupaciones. Marca la que te gustaría desempeñar. "
-    "Si te gustan las dos, marca Ambas; si no te gusta ninguna, marca Ninguna. "
-    "No hay respuestas correctas ni incorrectas."
+    "En este cuestionario se le pide que exprese su preferencia por diferentes ocupaciones. "
+    "Las ocupaciones se presentan por pares y se le pide que las marque para indicar sus preferencias. "
+    "En cada comparación, no tome en cuenta la diferencia de salarios o de prestigio. "
+    "Para cada par: elija la primera ocupación si la prefiere; elija la segunda si prefiere esa; "
+    "elija Ambas si le gustan las dos; elija Ninguna si le desagradan las dos."
 )
-ITEM_PROMPT = "¿Cuál de estas ocupaciones te gustaría desempeñar?"
+ITEM_PROMPT = "¿Cuál de estas ocupaciones prefiere?"
 
 
 class ApiError(RuntimeError):

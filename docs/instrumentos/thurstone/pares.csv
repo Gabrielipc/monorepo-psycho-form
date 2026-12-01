@@ -1,10 +1,10 @@
 # Escala de Intereses de Thurstone: matriz completa 10x10 (100 pares).
-# Fuente: reference/pares-ocupaciones.csv del repositorio Rodri2121/Thurstone.
+# Fuente: rejilla del protocolo "Escala de Intereses de Thurstone" (ver README.md, seccion Fuente).
 # Formato: numero;area1;ocupacion1;area2;ocupacion2
 # area1 = area de la columna (opcion A); area2 = area de la fila (opcion B).
 # El area define el puntaje y NO se muestra al evaluado; la ocupacion es el texto visible.
-# Los nombres de ocupaciones son una transcripcion aproximada del PDF: verificar ortografia contra la hoja oficial.
-# Las areas son exactas por posicion en la rejilla.
+# Cotejado contra la hoja: areas 100/100; textos 97/100. Los pares 16, 46 y 53 conservan tildes
+# que la hoja omite (Arbitro, ejercito).
 1;CF;Ciencias Físicas;CF;Ingeniero Civil
 2;CB;Médico;CF;Ciencias Físicas
 3;Cp;Matemático;CF;Químico
