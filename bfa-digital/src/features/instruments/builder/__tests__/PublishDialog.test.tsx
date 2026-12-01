@@ -28,14 +28,18 @@ function numericDocWithExpectedValue() {
   return doc;
 }
 
-function renderDialog(error?: string, action: "approve" | "publish" = "approve") {
+function renderDialog(
+  error?: string,
+  status: "BORRADOR" | "APROBADO" = "BORRADOR",
+  canConfirm = true,
+) {
   const doc = createCleanDocument();
-  if (action === "publish") doc.version.status = "APROBADO";
+  doc.version.status = status;
   return render(
     <PublishDialog
-      action={action}
       document={doc}
       validation={validateVersionDocument(doc)}
+      canConfirm={canConfirm}
       pending={false}
       error={error}
       onClose={vi.fn()}
@@ -45,27 +49,36 @@ function renderDialog(error?: string, action: "approve" | "publish" = "approve")
 }
 
 describe("PublishDialog — claves", () => {
-  it("permite aprobar una clave numérica con valor esperado", () => {
+  it("permite publicar una clave numérica con valor esperado", () => {
     const doc = numericDocWithExpectedValue();
     const validation = validateVersionDocument(doc);
     const onConfirm = vi.fn();
 
     render(
       <PublishDialog
-        action="approve"
         document={doc}
         validation={validation}
+        canConfirm={true}
         pending={false}
         onClose={vi.fn()}
         onConfirm={onConfirm}
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Aprobar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publicar versión" }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it("deshabilita Aprobar y lista el problema cuando falta el texto esperado", () => {
+  it("muestra descripción adaptada cuando la versión ya está aprobada", () => {
+    renderDialog(undefined, "APROBADO");
+
+    expect(
+      screen.getByText(/La versión ya está aprobada y quedará disponible/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeEnabled();
+  });
+
+  it("deshabilita Publicar versión y lista el problema cuando falta el texto esperado", () => {
     const doc = createCleanDocument();
     const item = doc.subtests[0]!.items[0]!;
     item.responseType = "TEXTO_ABIERTO";
@@ -89,9 +102,8 @@ describe("PublishDialog — claves", () => {
 
     render(
       <>
-        <ProblemsPanel report={validation} onSelect={vi.fn()} />
+        <ProblemsPanel report={validation} defaultOpen onSelect={vi.fn()} />
         <PublishDialog
-          action="approve"
           document={doc}
           validation={validation}
           pending={false}
@@ -101,8 +113,8 @@ describe("PublishDialog — claves", () => {
       </>,
     );
 
-    expect(screen.getByRole("button", { name: "Aprobar" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Aprobar" }));
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Publicar versión" }));
     expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.getAllByText(/requieren un texto esperado/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Pendiente · Opciones y claves de respuesta válidas/)).toBeInTheDocument();
@@ -125,7 +137,7 @@ describe("PublishDialog — errores 409 del backend", () => {
   });
 
   it("reconoce 'publicar' y 'versión' con tilde", () => {
-    renderDialog("La versión no se puede publicar: problema uno; problema dos", "publish");
+    renderDialog("La versión no se puede publicar: problema uno; problema dos", "APROBADO");
 
     const alert = screen.getByRole("alert");
     expect(within(alert).getByText("La versión no se puede publicar:")).toBeInTheDocument();
@@ -146,5 +158,31 @@ describe("PublishDialog — errores 409 del backend", () => {
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("La version no se puede aprobar:");
     expect(within(alert).queryByRole("listitem")).not.toBeInTheDocument();
+  });
+
+  it("muestra errores adicionales de re-verificación (extraErrors) dentro de la alerta", () => {
+    const doc = createCleanDocument();
+    render(
+      <PublishDialog
+        document={doc}
+        validation={validateVersionDocument(doc)}
+        canConfirm={false}
+        extraErrors={[
+          "El subtest «MEM» no tiene reglas de calificación activas.",
+          "La escala «Memoria» (MEM) debe tener al menos un baremo activo.",
+        ]}
+        pending={false}
+        error="La verificación previa detectó errores y se canceló la publicación."
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(
+      "La verificación previa detectó errores y se canceló la publicación.",
+    );
+    expect(within(alert).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Publicar versión" })).toBeDisabled();
   });
 });

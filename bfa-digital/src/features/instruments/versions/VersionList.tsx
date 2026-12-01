@@ -76,7 +76,7 @@ export function VersionList({
 }: {
   testId: number;
   revision?: number;
-  initialFocus?: "subtest";
+  initialFocus?: "subtest" | "items";
 }) {
   const tests = useQuery(testsListQuery());
   const versions = useQuery(versionsListQuery(testId));

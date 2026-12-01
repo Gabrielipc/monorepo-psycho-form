@@ -62,6 +62,7 @@ export function OptionList({
   const listId = useId();
   const [draggedDraftId, setDraggedDraftId] = useState<string | null>(null);
   const [dragOverDraftId, setDragOverDraftId] = useState<string | null>(null);
+  const [imageErrorByOption, setImageErrorByOption] = useState<Record<string, string | null>>({});
 
   const isLocked = readOnly || !canEdit;
   const canEditKey = !readOnly && canEdit && (subtestDefaultRuleId !== null || canConfigureScoring);
@@ -210,6 +211,10 @@ export function OptionList({
             const ordinalInputId = `${listId}-ordinal-${opt.draftId}`;
             const isDragging = draggedDraftId === opt.draftId;
             const isDragOver = dragOverDraftId === opt.draftId && draggedDraftId !== opt.draftId;
+            const activeOptImages = [...opt.images.filter(isActiveDraftNode)].sort(
+              (a, b) => a.order - b.order,
+            );
+            const optionImageError = imageErrorByOption[opt.draftId] ?? null;
 
             return (
               <div
@@ -262,234 +267,328 @@ export function OptionList({
                   isDragOver && "border-primary ring-2 ring-ring/30",
                 )}
               >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={cn(
-                      "inline-flex shrink-0 items-center text-muted-foreground",
-                      !isLocked && "cursor-grab",
-                    )}
-                    aria-hidden="true"
-                  >
-                    <GripVertical className="size-3.5" />
-                  </span>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-[14rem] flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={cn(
+                          "inline-flex shrink-0 items-center text-muted-foreground",
+                          !isLocked && "cursor-grab",
+                        )}
+                        aria-hidden="true"
+                      >
+                        <GripVertical className="size-3.5" />
+                      </span>
 
-                  {isSingleKeyType && (
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={correct}
-                      aria-label={`Marcar opción ${opt.code} como correcta`}
-                      title={
-                        opt.persistedInactive === true
-                          ? "Opción inactiva: no puede ser la correcta"
-                          : correct
-                            ? "Clave correcta"
-                            : "Marcar como correcta"
-                      }
-                      disabled={!canEditKey || opt.persistedInactive === true}
-                      onClick={() =>
-                        onDispatch({
-                          type: "SET_CORRECT_OPTION",
-                          subtestDraftId,
-                          itemDraftId: item.draftId,
-                          optionDraftId: opt.draftId,
-                        })
-                      }
-                      className={cn(
-                        "inline-flex size-7 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-                        correct
-                          ? "text-status-success-fg"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                      {isSingleKeyType && (
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={correct}
+                          aria-label={`Marcar opción ${opt.code} como correcta`}
+                          title={
+                            opt.persistedInactive === true
+                              ? "Opción inactiva: no puede ser la correcta"
+                              : correct
+                                ? "Clave correcta"
+                                : "Marcar como correcta"
+                          }
+                          disabled={!canEditKey || opt.persistedInactive === true}
+                          onClick={() =>
+                            onDispatch({
+                              type: "SET_CORRECT_OPTION",
+                              subtestDraftId,
+                              itemDraftId: item.draftId,
+                              optionDraftId: opt.draftId,
+                            })
+                          }
+                          className={cn(
+                            "inline-flex size-7 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+                            correct
+                              ? "text-status-success-fg"
+                              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                          )}
+                        >
+                          {correct ? (
+                            <>
+                              <CheckCircle2 className="size-4" aria-hidden="true" />
+                              <span className="sr-only">Correcta</span>
+                            </>
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className="size-3.5 rounded-full border border-border-strong bg-background"
+                            />
+                          )}
+                        </button>
                       )}
-                    >
-                      {correct ? (
-                        <>
-                          <CheckCircle2 className="size-4" aria-hidden="true" />
-                          <span className="sr-only">Correcta</span>
-                        </>
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          className="size-3.5 rounded-full border border-border-strong bg-background"
+
+                      <div className="w-16 shrink-0">
+                        <Label htmlFor={codeInputId} className="sr-only">
+                          Código
+                        </Label>
+                        <Input
+                          id={codeInputId}
+                          value={opt.code}
+                          disabled={isLocked}
+                          placeholder="Cod."
+                          aria-invalid={
+                            opt.code.trim() === "" ||
+                            (codeCounts.get(opt.code.trim().toUpperCase()) ?? 0) > 1
+                          }
+                          className="h-8 font-mono text-xs"
+                          onChange={(event) =>
+                            onDispatch({
+                              type: "UPDATE_OPTION",
+                              subtestDraftId,
+                              itemDraftId: item.draftId,
+                              optionDraftId: opt.draftId,
+                              patch: { code: event.target.value },
+                            })
+                          }
                         />
+                      </div>
+
+                      {opt.persistedInactive === true && (
+                        <span className="shrink-0 text-xs text-muted-foreground">(inactiva)</span>
                       )}
-                    </button>
-                  )}
 
-                  <div className="w-16 shrink-0">
-                    <Label htmlFor={codeInputId} className="sr-only">
-                      Código
-                    </Label>
-                    <Input
-                      id={codeInputId}
-                      value={opt.code}
-                      disabled={isLocked}
-                      placeholder="Cod."
-                      aria-invalid={
-                        opt.code.trim() === "" ||
-                        (codeCounts.get(opt.code.trim().toUpperCase()) ?? 0) > 1
+                      <div className="min-w-[8rem] flex-1">
+                        <Label htmlFor={textInputId} className="sr-only">
+                          Texto
+                        </Label>
+                        <Input
+                          id={textInputId}
+                          value={opt.text}
+                          disabled={isLocked}
+                          placeholder="Texto visible de la opción"
+                          className="h-8 text-sm"
+                          onChange={(event) =>
+                            onDispatch({
+                              type: "UPDATE_OPTION",
+                              subtestDraftId,
+                              itemDraftId: item.draftId,
+                              optionDraftId: opt.draftId,
+                              patch: { text: event.target.value },
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div className="w-20 shrink-0">
+                        <Label htmlFor={ordinalInputId} className="sr-only">
+                          Valor ordinal
+                        </Label>
+                        <Input
+                          id={ordinalInputId}
+                          type="number"
+                          step="any"
+                          value={opt.ordinalValue ?? ""}
+                          disabled={isLocked}
+                          placeholder="Ordinal"
+                          className="h-8 text-xs tabular-nums"
+                          onChange={(event) => {
+                            const raw = event.target.value.trim();
+                            if (raw === "") {
+                              onDispatch({
+                                type: "UPDATE_OPTION",
+                                subtestDraftId,
+                                itemDraftId: item.draftId,
+                                optionDraftId: opt.draftId,
+                                patch: { ordinalValue: null },
+                              });
+                              return;
+                            }
+                            const parsed = Number(raw);
+                            if (Number.isFinite(parsed)) {
+                              onDispatch({
+                                type: "UPDATE_OPTION",
+                                subtestDraftId,
+                                itemDraftId: item.draftId,
+                                optionDraftId: opt.draftId,
+                                patch: { ordinalValue: parsed },
+                              });
+                            }
+                          }}
+                        />
+                      </div>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Subir opción"
+                        title="Subir opción"
+                        disabled={isLocked || index === 0}
+                        onClick={() => moveOptionToSortedIndex(opt.draftId, index - 1)}
+                        className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                      >
+                        <ArrowUp className="size-3.5" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Bajar opción"
+                        title="Bajar opción"
+                        disabled={isLocked || index === activeOptions.length - 1}
+                        onClick={() => moveOptionToSortedIndex(opt.draftId, index + 1)}
+                        className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                      >
+                        <ArrowDown className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    </div>
+
+                    {activeOptImages.length > 0 && (
+                      <div className="space-y-1 pl-5">
+                        {activeOptImages.map((img, imgIndex) => {
+                          const altInputId = `${listId}-alt-${opt.draftId}-${img.draftId}`;
+                          const isMissingLocalFile =
+                            img.pendingFileId !== null &&
+                            img.resourceId === null &&
+                            img.previewUrl === null;
+
+                          return (
+                            <div key={img.draftId} className="space-y-1">
+                              <div className="flex items-center gap-1.5">
+                                <Label htmlFor={altInputId} className="sr-only">
+                                  {activeOptImages.length > 1
+                                    ? `Texto alternativo (alt) imagen ${imgIndex + 1}`
+                                    : "Texto alternativo (alt)"}
+                                </Label>
+                                <Input
+                                  id={altInputId}
+                                  value={img.altText}
+                                  disabled={isLocked}
+                                  placeholder="Texto alternativo (alt)..."
+                                  className="h-7 text-xs"
+                                  onChange={(event) =>
+                                    onDispatch({
+                                      type: "UPDATE_OPTION_IMAGE",
+                                      subtestDraftId,
+                                      itemDraftId: item.draftId,
+                                      optionDraftId: opt.draftId,
+                                      imageDraftId: img.draftId,
+                                      patch: { altText: event.target.value },
+                                    })
+                                  }
+                                />
+                              </div>
+                              {isMissingLocalFile && (
+                                <p
+                                  role="status"
+                                  className="flex items-center gap-1 text-xs text-status-warning-fg"
+                                >
+                                  <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                                  <span>
+                                    Esta imagen pendiente no conserva su archivo local tras recargar
+                                    el borrador. Vuelve a seleccionar la imagen o elimínala antes de
+                                    guardar.
+                                  </span>
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex max-w-full min-w-0 items-start justify-end gap-1.5">
+                    <ImageField
+                      kind="option"
+                      variant="inline"
+                      hideAltText
+                      images={opt.images}
+                      readOnly={readOnly}
+                      canEdit={canEdit}
+                      onFileError={(err) =>
+                        setImageErrorByOption((prev) => ({ ...prev, [opt.draftId]: err }))
                       }
-                      className="h-8 font-mono text-xs"
-                      onChange={(event) =>
+                      onAttachFile={(file) => {
+                        const pending = onRegisterPendingFile(file);
                         onDispatch({
-                          type: "UPDATE_OPTION",
+                          type: "ATTACH_OPTION_IMAGE",
                           subtestDraftId,
                           itemDraftId: item.draftId,
                           optionDraftId: opt.draftId,
-                          patch: { code: event.target.value },
-                        })
-                      }
-                    />
-                  </div>
-
-                  {opt.persistedInactive === true && (
-                    <span className="shrink-0 text-xs text-muted-foreground">(inactiva)</span>
-                  )}
-
-                  <div className="min-w-[9rem] flex-1">
-                    <Label htmlFor={textInputId} className="sr-only">
-                      Texto
-                    </Label>
-                    <Input
-                      id={textInputId}
-                      value={opt.text}
-                      disabled={isLocked}
-                      placeholder="Texto visible de la opción"
-                      className="h-8 text-sm"
-                      onChange={(event) =>
+                          image: {
+                            pendingFileId: pending.pendingFileId,
+                            previewUrl: pending.previewUrl,
+                            fileName: pending.fileName,
+                            altText: "",
+                          },
+                        });
+                      }}
+                      onReplaceFile={(imageDraftId, file) => {
+                        const target = opt.images.find((img) => img.draftId === imageDraftId);
+                        if (target?.pendingFileId !== null && target?.pendingFileId !== undefined) {
+                          onRemovePendingFile(target.pendingFileId);
+                        }
+                        const pending = onRegisterPendingFile(file);
                         onDispatch({
-                          type: "UPDATE_OPTION",
+                          type: "UPDATE_OPTION_IMAGE",
                           subtestDraftId,
                           itemDraftId: item.draftId,
                           optionDraftId: opt.draftId,
-                          patch: { text: event.target.value },
+                          imageDraftId,
+                          patch: {
+                            resourceId: null,
+                            pendingFileId: pending.pendingFileId,
+                            previewUrl: pending.previewUrl,
+                            fileName: pending.fileName,
+                          },
+                        });
+                      }}
+                      onUpdateImage={(imageDraftId, patch) =>
+                        onDispatch({
+                          type: "UPDATE_OPTION_IMAGE",
+                          subtestDraftId,
+                          itemDraftId: item.draftId,
+                          optionDraftId: opt.draftId,
+                          imageDraftId,
+                          patch,
                         })
                       }
-                    />
-                  </div>
-
-                  <div className="w-20 shrink-0">
-                    <Label htmlFor={ordinalInputId} className="sr-only">
-                      Valor ordinal
-                    </Label>
-                    <Input
-                      id={ordinalInputId}
-                      type="number"
-                      step="any"
-                      value={opt.ordinalValue ?? ""}
-                      disabled={isLocked}
-                      placeholder="Ordinal"
-                      className="h-8 text-xs tabular-nums"
-                      onChange={(event) => {
-                        const raw = event.target.value.trim();
-                        if (raw === "") {
-                          onDispatch({
-                            type: "UPDATE_OPTION",
-                            subtestDraftId,
-                            itemDraftId: item.draftId,
-                            optionDraftId: opt.draftId,
-                            patch: { ordinalValue: null },
-                          });
-                          return;
+                      onDeleteImage={(imageDraftId) => {
+                        const target = opt.images.find((img) => img.draftId === imageDraftId);
+                        if (target?.pendingFileId !== null && target?.pendingFileId !== undefined) {
+                          onRemovePendingFile(target.pendingFileId);
                         }
-                        const parsed = Number(raw);
-                        if (Number.isFinite(parsed)) {
-                          onDispatch({
-                            type: "UPDATE_OPTION",
-                            subtestDraftId,
-                            itemDraftId: item.draftId,
-                            optionDraftId: opt.draftId,
-                            patch: { ordinalValue: parsed },
-                          });
-                        }
+                        onDispatch({
+                          type: "DELETE_OPTION_IMAGE",
+                          subtestDraftId,
+                          itemDraftId: item.draftId,
+                          optionDraftId: opt.draftId,
+                          imageDraftId,
+                        });
                       }}
                     />
+
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Eliminar opción"
+                      title="Eliminar opción"
+                      disabled={isLocked}
+                      onClick={() => handleDeleteOption(opt)}
+                      className="size-7 shrink-0 text-muted-foreground hover:bg-status-danger-bg hover:text-status-danger-fg"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    </Button>
                   </div>
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Subir opción"
-                    title="Subir opción"
-                    disabled={isLocked || index === 0}
-                    onClick={() => moveOptionToSortedIndex(opt.draftId, index - 1)}
-                    className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
-                  >
-                    <ArrowUp className="size-3.5" aria-hidden="true" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Bajar opción"
-                    title="Bajar opción"
-                    disabled={isLocked || index === activeOptions.length - 1}
-                    onClick={() => moveOptionToSortedIndex(opt.draftId, index + 1)}
-                    className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
-                  >
-                    <ArrowDown className="size-3.5" aria-hidden="true" />
-                  </Button>
-
-                  <ImageField
-                    kind="option"
-                    compact
-                    images={opt.images}
-                    readOnly={readOnly}
-                    canEdit={canEdit}
-                    onAttachFile={(file) => {
-                      const pending = onRegisterPendingFile(file);
-                      onDispatch({
-                        type: "ATTACH_OPTION_IMAGE",
-                        subtestDraftId,
-                        itemDraftId: item.draftId,
-                        optionDraftId: opt.draftId,
-                        image: {
-                          pendingFileId: pending.pendingFileId,
-                          previewUrl: pending.previewUrl,
-                          fileName: pending.fileName,
-                          altText: "",
-                        },
-                      });
-                    }}
-                    onUpdateImage={(imageDraftId, patch) =>
-                      onDispatch({
-                        type: "UPDATE_OPTION_IMAGE",
-                        subtestDraftId,
-                        itemDraftId: item.draftId,
-                        optionDraftId: opt.draftId,
-                        imageDraftId,
-                        patch,
-                      })
-                    }
-                    onDeleteImage={(imageDraftId) => {
-                      const target = opt.images.find((img) => img.draftId === imageDraftId);
-                      if (target?.pendingFileId !== null && target?.pendingFileId !== undefined) {
-                        onRemovePendingFile(target.pendingFileId);
-                      }
-                      onDispatch({
-                        type: "DELETE_OPTION_IMAGE",
-                        subtestDraftId,
-                        itemDraftId: item.draftId,
-                        optionDraftId: opt.draftId,
-                        imageDraftId,
-                      });
-                    }}
-                  />
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Eliminar opción"
-                    title="Eliminar opción"
-                    disabled={isLocked}
-                    onClick={() => handleDeleteOption(opt)}
-                    className="size-7 shrink-0 text-muted-foreground hover:bg-status-danger-bg hover:text-status-danger-fg"
-                  >
-                    <Trash2 className="size-3.5" aria-hidden="true" />
-                  </Button>
                 </div>
+
+                {optionImageError && (
+                  <p
+                    role="alert"
+                    className="mt-1.5 flex items-center gap-1.5 text-xs text-status-danger-fg"
+                  >
+                    <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>{optionImageError}</span>
+                  </p>
+                )}
               </div>
             );
           })}

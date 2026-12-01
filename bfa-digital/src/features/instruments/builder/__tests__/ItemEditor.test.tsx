@@ -156,27 +156,32 @@ describe("ItemEditor y subcomponentes de edición (B-03b)", () => {
     useStaffAuth.getState().clear();
   });
 
-  it("edita campos del ítem (UPDATE_ITEM) y permite duplicar (DUPLICATE_ITEM)", () => {
+  it("edita campos del ítem (UPDATE_ITEM) incluyendo popover Detalles y permite duplicar (DUPLICATE_ITEM)", () => {
     const onDuplicated = vi.fn();
     const { dispatched } = renderStatefulItemEditor({ onDuplicated });
 
-    expect(screen.getByRole("heading", { name: "Memoria Visual › IT-1" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /IT-1.*¿Cuál figura continúa la serie\?/i }),
+    ).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/Código del ítem/i), { target: { value: "IT-101" } });
     fireEvent.change(screen.getByLabelText("Enunciado"), {
       target: { value: "Nuevo enunciado del ítem" },
     });
     fireEvent.change(screen.getByLabelText("Instrucción"), {
       target: { value: "Elija la mejor alternativa" },
     });
-    fireEvent.change(screen.getByLabelText("Puntaje base"), { target: { value: "2.5" } });
-    fireEvent.change(screen.getByLabelText("Tiempo límite (segundos)"), {
+    fireEvent.change(screen.getByLabelText("Tiempo límite (s)"), {
       target: { value: "45" },
     });
-    fireEvent.change(screen.getByLabelText("Tiempo límite (segundos)"), {
+    fireEvent.change(screen.getByLabelText("Tiempo límite (s)"), {
       target: { value: "" },
     });
 
+    // Abrir popover Detalles del ítem para editar código, puntaje base y toggles
+    fireEvent.click(screen.getByRole("button", { name: "Detalles del ítem" }));
+
+    fireEvent.change(screen.getByLabelText(/Código del ítem/i), { target: { value: "IT-101" } });
+    fireEvent.change(screen.getByLabelText("Puntaje base"), { target: { value: "2.5" } });
     fireEvent.click(screen.getByLabelText("Ítem obligatorio"));
     fireEvent.click(screen.getByLabelText("Confidencial"));
     fireEvent.click(screen.getByRole("button", { name: "Duplicar" }));
@@ -235,6 +240,34 @@ describe("ItemEditor y subcomponentes de edición (B-03b)", () => {
       itemDraftId: "item-30",
     });
     expect(onDuplicated).toHaveBeenCalledTimes(1);
+  });
+
+  it("colapsa y expande la tarjeta mostrando «Sin enunciado» e icono de error si corresponde", () => {
+    const baseDoc = createCleanDocument();
+    const invalidItem: DocumentItem = {
+      ...baseDoc.subtests[0]!.items[0]!,
+      code: "",
+      prompt: "   ",
+    };
+    const doc: VersionDocument = {
+      ...baseDoc,
+      subtests: [{ ...baseDoc.subtests[0]!, items: [invalidItem] }],
+    };
+
+    renderStatefulItemEditor({ doc });
+
+    const toggleButton = screen.getByRole("button", { name: /Sin enunciado/i });
+    expect(toggleButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Ítem con errores")).toBeInTheDocument();
+    expect(screen.getByLabelText("Enunciado")).toBeInTheDocument();
+
+    fireEvent.click(toggleButton);
+    expect(toggleButton).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Enunciado")).not.toBeInTheDocument();
+
+    fireEvent.click(toggleButton);
+    expect(toggleButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Enunciado")).toBeInTheDocument();
   });
 
   it("marca opción correcta (SET_CORRECT_OPTION), añade, reordena y elimina opciones limpiando pendingFileId", () => {
@@ -300,6 +333,8 @@ describe("ItemEditor y subcomponentes de edición (B-03b)", () => {
     fireEvent.change(optionFileInput, { target: { files: [optFile] } });
 
     expect(dispatched.some((a) => a.type === "ATTACH_OPTION_IMAGE")).toBe(true);
+    expect(within(targetRow).getByRole("button", { name: "Adjuntar imagen" })).toBeInTheDocument();
+    expect(within(targetRow).getByRole("button", { name: "Reemplazar imagen" })).toBeInTheDocument();
 
     fireEvent.click(within(targetRow).getByRole("button", { name: "Eliminar opción" }));
     expect(removePendingFile).toHaveBeenCalledWith("pending-1");
@@ -402,7 +437,7 @@ describe("ItemEditor y subcomponentes de edición (B-03b)", () => {
     });
   });
 
-  it("adjunta y elimina imagen de estímulo, y rechaza inline archivos > 5 MB", () => {
+  it("adjunta y elimina imagen de estímulo, acepta 6 MB y rechaza inline archivos > 25 MB (26 MB)", () => {
     const baseDoc = createCleanDocument();
     const itemWithoutImages: DocumentItem = {
       ...baseDoc.subtests[0]!.items[0]!,
@@ -421,24 +456,37 @@ describe("ItemEditor y subcomponentes de edición (B-03b)", () => {
       .getByRole("heading", { name: "Imágenes de estímulo" })
       .closest("section")!;
     const fileInput = within(stimulusSection).getByLabelText("Seleccionar archivo de imagen");
+    expect(fileInput).toHaveAttribute("accept", "image/png,image/jpeg,image/webp");
 
-    // Archivo mayor a 5 MB -> error inline sin adjuntar
-    const oversizedFile = new File(["big"], "gigante.png", { type: "image/png" });
-    Object.defineProperty(oversizedFile, "size", { value: MAX_IMAGE_FILE_SIZE_BYTES + 1 });
-    fireEvent.change(fileInput, { target: { files: [oversizedFile] } });
-
+    // Archivo GIF o SVG rechazado por validación exacta de tipo MIME antes de registrar
+    const gifFile = new File(["gif"], "animado.gif", { type: "image/gif" });
+    fireEvent.change(fileInput, { target: { files: [gifFile] } });
     expect(
-      within(stimulusSection).getByText("La imagen supera el tamaño máximo permitido de 5 MB."),
+      within(stimulusSection).getByText(
+        "El archivo seleccionado debe ser una imagen válida (PNG, JPG o WebP).",
+      ),
     ).toBeInTheDocument();
     expect(registerPendingFile).not.toHaveBeenCalled();
 
-    // Archivo válido -> adjunta imagen y limpia error
-    const validFile = new File(["ok"], "lamina.png", { type: "image/png" });
-    fireEvent.change(fileInput, { target: { files: [validFile] } });
+    // Archivo de 26 MB (> 25 MB) -> error inline sin adjuntar ni registrar
+    const oversizedFile = new File(["big"], "gigante.png", { type: "image/png" });
+    Object.defineProperty(oversizedFile, "size", { value: 26 * 1024 * 1024 });
+    expect(oversizedFile.size).toBeGreaterThan(MAX_IMAGE_FILE_SIZE_BYTES);
+    fireEvent.change(fileInput, { target: { files: [oversizedFile] } });
 
-    expect(registerPendingFile).toHaveBeenCalledWith(validFile);
     expect(
-      within(stimulusSection).queryByText("La imagen supera el tamaño máximo permitido de 5 MB."),
+      within(stimulusSection).getByText("La imagen supera el tamaño máximo permitido de 25 MB."),
+    ).toBeInTheDocument();
+    expect(registerPendingFile).not.toHaveBeenCalled();
+
+    // Archivo de 6 MB (<= 25 MB) -> aceptado, adjunta imagen y limpia error
+    const sixMbFile = new File(["ok"], "lamina.png", { type: "image/png" });
+    Object.defineProperty(sixMbFile, "size", { value: 6 * 1024 * 1024 });
+    fireEvent.change(fileInput, { target: { files: [sixMbFile] } });
+
+    expect(registerPendingFile).toHaveBeenCalledWith(sixMbFile);
+    expect(
+      within(stimulusSection).queryByText("La imagen supera el tamaño máximo permitido de 25 MB."),
     ).not.toBeInTheDocument();
     expect(dispatched).toContainEqual({
       type: "ATTACH_ITEM_IMAGE",
@@ -613,11 +661,9 @@ describe("ItemEditor y subcomponentes de edición (B-03b)", () => {
 
     expect(screen.getByRole("button", { name: "Duplicar" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Eliminar ítem" })).toBeDisabled();
-    expect(screen.getByLabelText(/Código del ítem/i)).toBeDisabled();
     expect(screen.getByLabelText("Enunciado")).toBeDisabled();
-    expect(screen.getByLabelText("Puntaje base")).toBeDisabled();
-    expect(screen.getByLabelText("Ítem obligatorio")).toBeDisabled();
-    expect(screen.getByLabelText("Confidencial")).toBeDisabled();
+    expect(screen.getByLabelText("Instrucción")).toBeDisabled();
+    expect(screen.getByLabelText("Tiempo límite (s)")).toBeDisabled();
     expect(screen.getByRole("button", { name: "+ Añadir opción" })).toBeDisabled();
     expect(screen.getByRole("radio", { name: "Marcar opción A como correcta" })).toBeDisabled();
     expect(screen.getByLabelText("Puntaje de clave")).toBeDisabled();
@@ -634,5 +680,12 @@ describe("ItemEditor y subcomponentes de edición (B-03b)", () => {
     for (const btn of screen.getAllByRole("button", { name: "Bajar opción" })) {
       expect(btn).toBeDisabled();
     }
+
+    // Popover Detalles del ítem sigue accesible para consulta pero sus campos están deshabilitados
+    fireEvent.click(screen.getByRole("button", { name: "Detalles del ítem" }));
+    expect(screen.getByLabelText(/Código del ítem/i)).toBeDisabled();
+    expect(screen.getByLabelText("Puntaje base")).toBeDisabled();
+    expect(screen.getByLabelText("Ítem obligatorio")).toBeDisabled();
+    expect(screen.getByLabelText("Confidencial")).toBeDisabled();
   });
 });

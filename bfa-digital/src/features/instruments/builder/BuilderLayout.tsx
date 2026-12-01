@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import {
-  ChevronLeft,
   ChevronRight,
   Eye,
   Plus,
@@ -11,10 +10,12 @@ import {
   Undo2,
 } from "lucide-react";
 import { ApiError } from "../../../api/errors";
+import type { Dimension, ScoringRule } from "../../../api/schemas/instruments";
 import { Alert, AlertDescription, AlertTitle } from "../../../app/components/ui/alert";
 import { Button } from "../../../app/components/ui/button";
 import { ConfirmDialog } from "../../../app/components/ui/confirm-dialog";
 import { StatusBadge } from "../../../app/components/ui/status-badge";
+import { cn } from "../../../app/components/ui/utils";
 import { captureAccountScope, type AccountScope } from "../../../store/accountScope";
 import { BaremoEditor } from "../baremos/BaremoEditor";
 import { buildPendingScaleCopy, findPendingCopyTarget, useBuilderStore } from "../builderStore";
@@ -26,32 +27,128 @@ import {
   isDocumentDirty,
   validateVersionDocument,
   type DocumentConflictNode,
+  type DocumentNodeRef,
   type UncertainImageResolutionChoice,
   type VersionDocument,
 } from "../document";
+import {
+  deepCheckContentSignature,
+  deepCheckVersionDocument,
+  type DeepCheckReport,
+} from "../document/deepCheck";
 import {
   OrderCollisionError,
   PartialSaveError,
   SAVE_STEP_LABELS,
   VersionConflictError,
+  type LoadedVersionDocument,
 } from "../document/adapters";
 import { useApproveVersion, usePublishVersion, useSaveVersionDocument } from "../mutations";
 import { useInstrumentPermissions } from "../permissions";
 import { PreviewRunner } from "../preview/PreviewRunner";
-import { instrumentKeys, useScoringStrategies, versionDocumentQuery } from "../queries";
-import { ItemEditor } from "./ItemEditor";
-import { OutlineTree } from "./OutlineTree";
-import { ProblemsPanel } from "./ProblemsPanel";
-import { PublishDialog, type VersionTransition } from "./PublishDialog";
-import { ReuseSubtestDialog } from "./ReuseSubtestDialog";
+import {
+  dimensionsQuery,
+  instrumentKeys,
+  optionScoresQuery,
+  useScoringStrategies,
+  versionDocumentQuery,
+} from "../queries";
 import {
   copySubtestScaleConfiguration,
   DimensionsPanel,
   OptionScoreMatrix,
   RuleParametersEditor,
 } from "../scoring-config";
-import { SubtestPanel } from "./SubtestPanel";
+import {
+  getEditorNavigation,
+  getSubtestOuterNavigation,
+  type EditorStepNavigation,
+  type EditorStepTarget,
+} from "./editorNavigation";
+import { buildAddItemActions } from "./itemCreation";
+import { OutlineTree } from "./OutlineTree";
+import { PublishDialog } from "./PublishDialog";
+import { PublishPanel } from "./PublishPanel";
+import { ReuseSubtestDialog } from "./ReuseSubtestDialog";
+import { StepFooter, type StepNavigationTarget } from "./StepFooter";
+import { SubtestPanel, type SubtestTab } from "./SubtestPanel";
 import { VersionMetaPanel } from "./VersionMetaPanel";
+
+export type BuilderInitialFocus = "subtest" | "items";
+
+const OUTLINE_COLLAPSED_STORAGE_KEY = "bfa.builderOutlineCollapsed";
+
+function readOutlineCollapsed(): boolean {
+  try {
+    return localStorage.getItem(OUTLINE_COLLAPSED_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+const SUBTEST_TAB_LABELS: Record<SubtestTab, string> = {
+  general: "General",
+  items: "Ítems",
+  scoring: "Calificación",
+};
+
+interface VerificationState {
+  report: DeepCheckReport;
+  contextSignature: string;
+  externallyInvalidated: boolean;
+  subtestIds: ReadonlySet<number>;
+  ruleIds: ReadonlySet<number>;
+  versionContentSignature: string;
+  scoringRulesSnapshot: string;
+  scoringRulesBySubtestJson: Readonly<Record<number, string>>;
+  dimensionsSnapshot: string | null;
+  optionScoresByRuleJson: Readonly<Record<number, string>>;
+}
+
+function buildDeepCheckContextSignature(params: {
+  doc: VersionDocument;
+  dirty: boolean;
+  hasUnpersistedFiles: boolean;
+  reconciliationPending: boolean;
+  pendingScaleCopies: unknown;
+  scoringRulesBySubtestId: Record<number, readonly ScoringRule[]>;
+  strategyImplemented: boolean | null;
+}): string {
+  return JSON.stringify({
+    content: deepCheckContentSignature(params.doc),
+    dirty: params.dirty,
+    hasUnpersistedFiles: params.hasUnpersistedFiles,
+    reconciliationPending: params.reconciliationPending,
+    pendingScaleCopies: params.pendingScaleCopies,
+    scoringRules: params.scoringRulesBySubtestId,
+    strategyId: params.doc.version.strategyId,
+    strategyImplemented: params.strategyImplemented,
+  });
+}
+
+function toStepFooterProps(
+  nav: EditorStepNavigation,
+  onNavigate: (target: EditorStepTarget) => void,
+): { back?: StepNavigationTarget; next?: StepNavigationTarget } {
+  return {
+    ...(nav.back
+      ? {
+          back: {
+            label: nav.back.label,
+            onSelect: () => onNavigate(nav.back!),
+          },
+        }
+      : {}),
+    ...(nav.next
+      ? {
+          next: {
+            label: nav.next.label,
+            onSelect: () => onNavigate(nav.next!),
+          },
+        }
+      : {}),
+  };
+}
 
 export function BuilderLayout({
   testId,
@@ -60,7 +157,7 @@ export function BuilderLayout({
 }: {
   testId: number;
   versionId: number;
-  initialFocus?: "subtest";
+  initialFocus?: BuilderInitialFocus;
 }) {
   const loaded = useQuery(versionDocumentQuery(versionId, { testId }));
   const strategies = useScoringStrategies();
@@ -69,7 +166,13 @@ export function BuilderLayout({
   const saveMutation = useSaveVersionDocument(versionId);
   const approveMutation = useApproveVersion(versionId, testId);
   const publishMutation = usePublishVersion(versionId, testId);
-  const [transition, setTransition] = useState<VersionTransition>();
+  const [outlineCollapsed, setOutlineCollapsed] = useState<boolean>(readOutlineCollapsed);
+  const [subtestTab, setSubtestTab] = useState<SubtestTab>(() =>
+    initialFocus === "items" ? "items" : "general",
+  );
+  const [publishDialogOpen, setPublishDialogOpen] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verificationState, setVerificationState] = useState<VerificationState | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [reuseOpen, setReuseOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
@@ -83,6 +186,8 @@ export function BuilderLayout({
   const queryClient = useQueryClient();
   const working = useRef(false);
   const leaving = useRef(false);
+  const selfFetchingRef = useRef(false);
+  const isPublishingTransitionRef = useRef(false);
   const pending =
     saveMutation.isPending || approveMutation.isPending || publishMutation.isPending || copyingScales;
   const doc = store.versionId === versionId ? store.document : null;
@@ -104,7 +209,7 @@ export function BuilderLayout({
     if (!initialized.current) {
       initialized.current = true;
       state.initDocument(serverDoc);
-      if (initialFocus === "subtest") {
+      if (initialFocus === "subtest" || initialFocus === "items") {
         const firstActiveSubtest = [...serverDoc.subtests]
           .filter(isActiveDraftNode)
           .sort((a, b) => a.order - b.order)[0];
@@ -140,10 +245,155 @@ export function BuilderLayout({
     if (navigation.status === "idle") leaving.current = false;
   }, [navigation.status]);
 
+  useEffect(() => {
+    const queryCache = queryClient.getQueryCache();
+    return queryCache.subscribe((event) => {
+      const key = event.query.queryKey;
+      if (!Array.isArray(key) || key[0] !== "instruments") return;
+
+      const isRemoveOrInvalidate =
+        event.type === "removed" ||
+        (event.type === "updated" && event.action.type === "invalidate");
+      const isDataMutation =
+        (event.type === "added" && event.query.state.data !== undefined) ||
+        (event.type === "updated" &&
+          (event.action.type === "success" || event.action.type === "setState"));
+
+      if (!isRemoveOrInvalidate && !isDataMutation) return;
+
+      const isManualSet =
+        event.type === "updated" && event.action.type === "success" && event.action.manual === true;
+
+      setVerificationState((prev) => {
+        if (!prev || prev.externallyInvalidated) return prev;
+
+        const segment = key[1];
+        const targetId = key[2];
+
+        if (segment === "dimensions" && targetId === versionId) {
+          if (isRemoveOrInvalidate) {
+            return { ...prev, externallyInvalidated: true };
+          }
+          if (selfFetchingRef.current) return prev;
+          if (
+            isManualSet ||
+            prev.dimensionsSnapshot === null ||
+            JSON.stringify(event.query.state.data ?? null) !== prev.dimensionsSnapshot
+          ) {
+            return { ...prev, externallyInvalidated: true };
+          }
+          return prev;
+        }
+
+        if (segment === "baremos" && targetId === versionId) {
+          if (selfFetchingRef.current) return prev;
+          return { ...prev, externallyInvalidated: true };
+        }
+
+        if (segment === "version-document" && targetId === versionId) {
+          if (event.type === "removed") {
+            return { ...prev, externallyInvalidated: true };
+          }
+          if (event.type === "updated" && event.action.type === "invalidate") {
+            if (isPublishingTransitionRef.current) return prev;
+            return { ...prev, externallyInvalidated: true };
+          }
+          if (selfFetchingRef.current) return prev;
+          const loadedDoc = event.query.state.data as LoadedVersionDocument | undefined;
+          if (
+            loadedDoc &&
+            !isManualSet &&
+            deepCheckContentSignature(loadedDoc.document) === prev.versionContentSignature &&
+            JSON.stringify(loadedDoc.scoringRulesBySubtestId) === prev.scoringRulesSnapshot
+          ) {
+            return prev;
+          }
+          return { ...prev, externallyInvalidated: true };
+        }
+
+        if (
+          segment === "scoring-rules" &&
+          typeof targetId === "number" &&
+          prev.subtestIds.has(targetId)
+        ) {
+          if (isRemoveOrInvalidate) {
+            return { ...prev, externallyInvalidated: true };
+          }
+          if (selfFetchingRef.current) return prev;
+          if (
+            isManualSet ||
+            JSON.stringify(event.query.state.data ?? []) !==
+              (prev.scoringRulesBySubtestJson[targetId] ?? "[]")
+          ) {
+            return { ...prev, externallyInvalidated: true };
+          }
+          return prev;
+        }
+
+        if (segment === "option-scores" && typeof targetId === "number") {
+          let belongsToVersion = prev.ruleIds.has(targetId);
+          if (!belongsToVersion) {
+            for (const subId of prev.subtestIds) {
+              const cachedRules = queryClient.getQueryData<ScoringRule[]>(
+                instrumentKeys.scoringRules(subId),
+              );
+              if (cachedRules?.some((r) => r.id === targetId)) {
+                belongsToVersion = true;
+                break;
+              }
+            }
+          }
+          if (!belongsToVersion) return prev;
+          if (isRemoveOrInvalidate) {
+            return { ...prev, externallyInvalidated: true };
+          }
+          if (selfFetchingRef.current) return prev;
+          if (
+            isManualSet ||
+            prev.optionScoresByRuleJson[targetId] === undefined ||
+            JSON.stringify(event.query.state.data ?? []) !==
+              prev.optionScoresByRuleJson[targetId]
+          ) {
+            return { ...prev, externallyInvalidated: true };
+          }
+          return prev;
+        }
+
+        return prev;
+      });
+    });
+  }, [queryClient, versionId]);
+
   const orderCollisions = useMemo(
     () => (doc ? detectOrderCollisions(doc, store.serverBaseline) : []),
     [doc, store.serverBaseline],
   );
+
+  const partialSave = store.partialSave;
+  const isReconciliationPending =
+    Boolean(partialSave?.reconciliationPending) || store.reconciliationPending;
+  const versionStrategy = strategies.data?.find((entry) => entry.id === doc?.version.strategyId);
+
+  const currentContextSignature = useMemo(() => {
+    if (!doc) return "";
+    return buildDeepCheckContextSignature({
+      doc,
+      dirty,
+      hasUnpersistedFiles,
+      reconciliationPending: isReconciliationPending,
+      pendingScaleCopies: store.pendingScaleCopies,
+      scoringRulesBySubtestId: loaded.data?.scoringRulesBySubtestId ?? {},
+      strategyImplemented: versionStrategy?.implemented ?? null,
+    });
+  }, [
+    doc,
+    dirty,
+    hasUnpersistedFiles,
+    isReconciliationPending,
+    store.pendingScaleCopies,
+    loaded.data?.scoringRulesBySubtestId,
+    versionStrategy?.implemented,
+  ]);
 
   if (!doc) {
     if (loaded.isError) {
@@ -158,7 +408,6 @@ export function BuilderLayout({
   }
 
   const readOnly = pending || doc.version.status !== "BORRADOR" || loaded.data?.version.status !== "BORRADOR";
-  const versionStrategy = strategies.data?.find((entry) => entry.id === doc.version.strategyId);
   const pendingCopySubtestDraftIds = store.pendingScaleCopies.flatMap((entry) => {
     const target = findPendingCopyTarget(doc, entry);
     return target ? [target.draftId] : [];
@@ -181,13 +430,9 @@ export function BuilderLayout({
     : undefined;
   const item = selected.kind === "item" ? subtest?.items.find((entry) => entry.draftId === selected.itemDraftId) : undefined;
   const versionStatus = doc.version.status;
-  const action = versionStatus === "APROBADO" ? "publish" : "approve";
   const canTransition = permissions.canPublish &&
     (versionStatus === "BORRADOR" || versionStatus === "EN_REVISION" || versionStatus === "APROBADO");
   const canEditDraft = !readOnly && (permissions.canEdit || permissions.canConfigureBaremos);
-  const partialSave = store.partialSave;
-  const isReconciliationPending =
-    Boolean(partialSave?.reconciliationPending) || store.reconciliationPending;
   const canSave =
     !readOnly &&
     (dirty || isReconciliationPending) &&
@@ -207,6 +452,51 @@ export function BuilderLayout({
     });
   const canRetryScaleCopies = hasSavedPendingCopies && permissions.canConfigureScoring;
   const dispatch = store.dispatch;
+
+  const verification = verificationState?.report ?? null;
+  const verificationStale =
+    verificationState !== null &&
+    (verificationState.externallyInvalidated ||
+      verificationState.contextSignature !== currentContextSignature);
+  const canPublishVersion =
+    canTransition &&
+    !dirty &&
+    !isReconciliationPending &&
+    verification !== null &&
+    !verificationStale &&
+    verification.passed;
+
+  function toggleOutlineCollapsed() {
+    setOutlineCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(OUTLINE_COLLAPSED_STORAGE_KEY, String(next));
+      } catch {
+        // storage no disponible
+      }
+      return next;
+    });
+  }
+
+  function handleSelectNode(nextNode: DocumentNodeRef, explicitTab?: SubtestTab) {
+    const prev = useBuilderStore.getState().selectedNode;
+    const prevSubtestId =
+      prev.kind === "subtest" || prev.kind === "item" ? prev.subtestDraftId : null;
+    store.selectNode(nextNode);
+    if (nextNode.kind === "item") {
+      setSubtestTab("items");
+    } else if (nextNode.kind === "subtest") {
+      if (explicitTab) {
+        setSubtestTab(explicitTab);
+      } else if (prevSubtestId !== nextNode.subtestDraftId) {
+        setSubtestTab("general");
+      }
+    }
+  }
+
+  function navigateToStep(target: EditorStepTarget) {
+    handleSelectNode(target.node, target.subtestTab);
+  }
 
   function resolveUncertainImage(
     conflictIndex: number,
@@ -313,11 +603,11 @@ export function BuilderLayout({
           if (result.warnings.length > 0) {
             summary.push(`Advertencias: ${result.warnings.join(" ")}`);
           }
-          for (const message of result.errors) {
-            failures.push(`No se pudieron copiar las escalas del subtest «${label}»: ${message}.`);
+          for (const msg of result.errors) {
+            failures.push(`No se pudieron copiar las escalas del subtest «${label}»: ${msg}.`);
           }
-          for (const message of result.conflicts) {
-            failures.push(`Copia de escalas incompleta en el subtest «${label}»: ${message}`);
+          for (const msg of result.conflicts) {
+            failures.push(`Copia de escalas incompleta en el subtest «${label}»: ${msg}`);
           }
           void queryClient.invalidateQueries({ queryKey: instrumentKeys.scoringRules(target.id) });
         } catch (cause) {
@@ -480,75 +770,293 @@ export function BuilderLayout({
     }
   }
 
-  async function changeStatus() {
-    if (!canTransition || !transition || working.current) return;
-    if (transition === "approve" ? !validation.canApprove : !validation.canPublish) return;
+  async function executeFreshDeepCheck(): Promise<{
+    report: DeepCheckReport;
+    freshLoaded: LoadedVersionDocument;
+    nextState: VerificationState;
+  }> {
+    const currentStore = useBuilderStore.getState();
+    const currentDoc = currentStore.document;
+    if (!currentDoc) {
+      throw new Error("El documento de versión aún no está cargado.");
+    }
+
+    selfFetchingRef.current = true;
+    try {
+      const freshLoaded = await queryClient.fetchQuery({
+        ...versionDocumentQuery(versionId, { testId }),
+        staleTime: 0,
+      });
+      for (const [subtestIdKey, rules] of Object.entries(freshLoaded.scoringRulesBySubtestId)) {
+        queryClient.setQueryData(instrumentKeys.scoringRules(Number(subtestIdKey)), rules);
+      }
+
+      const latestStore = useBuilderStore.getState();
+      const localDoc = latestStore.document ?? currentDoc;
+      const freshDirty = isDocumentDirty(localDoc);
+      const freshReconciliationPending =
+        Boolean(latestStore.partialSave?.reconciliationPending) || latestStore.reconciliationPending;
+      const effectiveDoc = !freshDirty && !freshReconciliationPending ? freshLoaded.document : localDoc;
+      const freshHasPendingUploads = collectPendingImageUploads(effectiveDoc).some(
+        ({ pendingFileId }) => pendingFileId in latestStore.pendingFiles,
+      );
+      const freshPendingCopyDraftIds = latestStore.pendingScaleCopies.flatMap((entry) => {
+        const target = findPendingCopyTarget(effectiveDoc, entry);
+        return target ? [target.draftId] : [];
+      });
+      const effectiveStrategy = strategies.data?.find(
+        (entry) => entry.id === effectiveDoc.version.strategyId,
+      );
+
+      let capturedDimensions: Dimension[] | null = null;
+      const capturedOptionScoresByRuleJson: Record<number, string> = {};
+
+      const report = await deepCheckVersionDocument({
+        document: effectiveDoc,
+        hasUnsavedChanges: freshDirty,
+        hasPendingUploads: freshHasPendingUploads,
+        reconciliationPending: freshReconciliationPending,
+        pendingScaleCopySubtestDraftIds: freshPendingCopyDraftIds,
+        strategy: effectiveStrategy
+          ? {
+              code: effectiveStrategy.code,
+              name: effectiveStrategy.name,
+              strategyType: effectiveStrategy.strategyType,
+              implemented: effectiveStrategy.implemented,
+              allowsBaremo: effectiveStrategy.allowsBaremo,
+              requiresManualReview: effectiveStrategy.requiresManualReview,
+            }
+          : null,
+        scoringRulesBySubtestId: freshLoaded.scoringRulesBySubtestId,
+        deps: {
+          fetchDimensions: async (id) => {
+            const dims = await queryClient.fetchQuery({
+              ...dimensionsQuery(id),
+              staleTime: 0,
+            });
+            capturedDimensions = dims;
+            return dims;
+          },
+          fetchOptionScores: async (ruleId) => {
+            const rows = await queryClient.fetchQuery({
+              ...optionScoresQuery(ruleId),
+              staleTime: 0,
+            });
+            capturedOptionScoresByRuleJson[ruleId] = JSON.stringify(rows);
+            return rows;
+          },
+        },
+      });
+
+      const contextSignature = buildDeepCheckContextSignature({
+        doc: effectiveDoc,
+        dirty: freshDirty,
+        hasUnpersistedFiles: freshHasPendingUploads,
+        reconciliationPending: freshReconciliationPending,
+        pendingScaleCopies: latestStore.pendingScaleCopies,
+        scoringRulesBySubtestId: freshLoaded.scoringRulesBySubtestId,
+        strategyImplemented: effectiveStrategy?.implemented ?? null,
+      });
+
+      const subtestIds = new Set<number>();
+      for (const s of effectiveDoc.subtests) {
+        if (s.id !== null) subtestIds.add(s.id);
+      }
+      for (const idKey of Object.keys(freshLoaded.scoringRulesBySubtestId)) {
+        subtestIds.add(Number(idKey));
+      }
+
+      const ruleIds = new Set<number>();
+      const scoringRulesBySubtestJson: Record<number, string> = {};
+      for (const [idKey, rules] of Object.entries(freshLoaded.scoringRulesBySubtestId)) {
+        const subId = Number(idKey);
+        scoringRulesBySubtestJson[subId] = JSON.stringify(rules);
+        for (const r of rules) ruleIds.add(r.id);
+      }
+      for (const s of effectiveDoc.subtests) {
+        if (s.defaultRuleId !== null) ruleIds.add(s.defaultRuleId);
+        for (const it of s.items) {
+          if (it.answerKey?.ruleId !== null && it.answerKey?.ruleId !== undefined) {
+            ruleIds.add(it.answerKey.ruleId);
+          }
+        }
+      }
+
+      return {
+        report,
+        freshLoaded,
+        nextState: {
+          report,
+          contextSignature,
+          externallyInvalidated: false,
+          subtestIds,
+          ruleIds,
+          versionContentSignature: deepCheckContentSignature(effectiveDoc),
+          scoringRulesSnapshot: JSON.stringify(freshLoaded.scoringRulesBySubtestId),
+          scoringRulesBySubtestJson,
+          dimensionsSnapshot: capturedDimensions !== null ? JSON.stringify(capturedDimensions) : null,
+          optionScoresByRuleJson: capturedOptionScoresByRuleJson,
+        },
+      };
+    } finally {
+      selfFetchingRef.current = false;
+    }
+  }
+
+  async function runDeepCheck() {
+    if (!doc || verifying) return;
+    const scope = captureAccountScope();
+    setVerifying(true);
+    setError(undefined);
+    try {
+      const freshCheck = await executeFreshDeepCheck();
+      if (!scope.isCurrent()) return;
+      setVerificationState(freshCheck.nextState);
+    } catch (cause) {
+      if (!scope.isCurrent()) return;
+      setVerificationState(null);
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "No se pudo completar la verificación de la versión.",
+      );
+    } finally {
+      if (scope.isCurrent()) setVerifying(false);
+    }
+  }
+
+  async function confirmPublish() {
+    if (!canTransition || !publishDialogOpen || working.current || !doc || !canPublishVersion) {
+      return;
+    }
     const scope = captureAccountScope();
     working.current = true;
     setError(undefined);
     setMessage(undefined);
+    const initialStatus = doc.version.status;
+    let currentStatus = initialStatus;
     try {
-      const version = await (transition === "approve" ? approveMutation : publishMutation).mutateAsync();
-      if (scope.isCurrent() && doc) {
-        store.commitSaved({ ...doc, version: { ...doc.version, status: version.status } });
-        setTransition(undefined);
-        setMessage(version.status === "PUBLICADO" ? "Versión publicada." : "Versión aprobada.");
+      setVerifying(true);
+      let freshCheck: Awaited<ReturnType<typeof executeFreshDeepCheck>>;
+      try {
+        freshCheck = await executeFreshDeepCheck();
+      } catch (checkCause) {
+        if (!scope.isCurrent()) return;
+        setVerificationState(null);
+        throw checkCause;
+      }
+      if (!scope.isCurrent()) return;
+      setVerificationState(freshCheck.nextState);
+      setVerifying(false);
+
+      if (!freshCheck.report.passed) {
+        setError("La verificación previa detectó errores y se canceló la publicación.");
+        return;
+      }
+
+      currentStatus = freshCheck.freshLoaded.document.version.status;
+      if (currentStatus !== "BORRADOR" && currentStatus !== "EN_REVISION" && currentStatus !== "APROBADO") {
+        setError(`La versión se encuentra en estado ${currentStatus} y no puede publicarse.`);
+        return;
+      }
+
+      if (currentStatus === "BORRADOR" || currentStatus === "EN_REVISION") {
+        isPublishingTransitionRef.current = true;
+        const approved = await approveMutation.mutateAsync();
+        if (!scope.isCurrent()) return;
+        currentStatus = approved.status;
+        const latestBeforePublish = useBuilderStore.getState().document ?? doc;
+        store.commitSaved({
+          ...latestBeforePublish,
+          version: { ...latestBeforePublish.version, status: approved.status },
+        });
+      }
+      isPublishingTransitionRef.current = true;
+      const published = await publishMutation.mutateAsync();
+      if (scope.isCurrent()) {
+        const latestDoc = useBuilderStore.getState().document ?? doc;
+        store.commitSaved({
+          ...latestDoc,
+          version: { ...latestDoc.version, status: published.status },
+        });
+        setPublishDialogOpen(false);
+        setMessage("Versión publicada.");
       }
     } catch (cause) {
-      if (scope.isCurrent()) setError(cause instanceof Error ? cause.message : "No se pudo actualizar la versión.");
+      if (!scope.isCurrent()) return;
+      const detail = cause instanceof Error ? cause.message : "No se pudo publicar la versión.";
+      if (
+        (initialStatus === "BORRADOR" || initialStatus === "EN_REVISION") &&
+        currentStatus === "APROBADO"
+      ) {
+        setError(
+          `La versión quedó Aprobada, pero falló la publicación: ${detail}. Puedes reintentar «Publicar versión».`,
+        );
+      } else {
+        setError(detail);
+      }
     } finally {
+      isPublishingTransitionRef.current = false;
+      if (scope.isCurrent()) setVerifying(false);
       working.current = false;
     }
   }
 
   const common = { document: doc, validation, readOnly, ...permissions, onDispatch: dispatch };
-  const scoring = { strategies: strategies.data ?? [], strategiesLoading: strategies.isLoading,
-    strategiesError: strategies.error?.message };
-  const copyOptions = { canEdit: permissions.canEdit, canConfigureScoring: permissions.canConfigureScoring };
+  const scoring = {
+    strategies: strategies.data ?? [],
+    strategiesLoading: strategies.isLoading,
+    strategiesError: strategies.error?.message,
+  };
   const activeSubtests = [...doc.subtests].filter(isActiveDraftNode).sort((a, b) => a.order - b.order);
-  const activeSubtestItems = subtest
-    ? [...subtest.items].filter(isActiveDraftNode).sort((a, b) => a.order - b.order)
-    : [];
-  const currentItemIndex = item
-    ? activeSubtestItems.findIndex((entry) => entry.draftId === item.draftId)
-    : -1;
-  const prevItem = currentItemIndex > 0 ? activeSubtestItems[currentItemIndex - 1] : undefined;
-  const nextItem =
-    currentItemIndex >= 0 && currentItemIndex < activeSubtestItems.length - 1
-      ? activeSubtestItems[currentItemIndex + 1]
-      : undefined;
   const isEditableContent = !readOnly && permissions.canEdit;
   const badgeStatus = versionStatus === "DESCONOCIDO" ? "BORRADOR" : versionStatus;
+
+  const currentNav = toStepFooterProps(
+    getEditorNavigation(doc, selected, subtestTab),
+    navigateToStep,
+  );
+  const subtestOuterNav = subtest
+    ? toStepFooterProps(getSubtestOuterNavigation(doc, subtest.draftId), navigateToStep)
+    : {};
 
   function handleQuickAddSubtest() {
     if (!isEditableContent) return;
     const draftId = createDefaultDraftId("sub");
     dispatch({ type: "ADD_SUBTEST", input: { draftId } });
     store.selectNode({ kind: "subtest", subtestDraftId: draftId });
+    setSubtestTab("general");
   }
 
   function handleQuickAddItem(targetSubtestDraftId: string) {
-    if (!isEditableContent) return;
+    if (!isEditableContent || !doc) return;
+    const targetSubtest = doc.subtests.find((entry) => entry.draftId === targetSubtestDraftId);
+    if (!targetSubtest) return;
     const itemDraftId = createDefaultDraftId("item");
-    dispatch({ type: "ADD_ITEM", subtestDraftId: targetSubtestDraftId, input: { draftId: itemDraftId } });
+    for (const action of buildAddItemActions(targetSubtest, "blank", itemDraftId)) {
+      dispatch(action);
+    }
     store.selectNode({ kind: "item", subtestDraftId: targetSubtestDraftId, itemDraftId });
+    setSubtestTab("items");
   }
 
   return (
-    <section aria-label="Editor de versión" className="space-y-3">
-      {/* Barra superior minimalista: estado + botones de icono + guardar */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-semibold text-foreground">Versión {doc.version.number}</h2>
+    <section aria-label="Editor de versión" className="min-w-0 space-y-3">
+      {/* Barra superior compacta en una sola línea */}
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="shrink-0 text-sm font-semibold text-foreground">
+            Versión {doc.version.number}
+          </h2>
           <StatusBadge domain="version" status={badgeStatus} />
-          <p role="status" className="text-xs text-muted-foreground">
+          <p role="status" className="min-w-0 truncate text-xs text-muted-foreground">
             {versionStatus}
             {dirty ? " · Cambios pendientes" : ""}
             {dirty && store.autosaveSavedAt && " · Borrador guardado en este navegador"}
             {isReconciliationPending && " · Reconciliación pendiente"}
           </p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           {canEditDraft && (
             <>
               <Button
@@ -595,9 +1103,15 @@ export function BuilderLayout({
         </div>
       </div>
       {dirty && (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          {store.autosaveRestored && <span>Se recuperó un borrador local. Si faltan imágenes, adjunta los archivos otra vez.</span>}
-          <Button variant="ghost" size="sm" disabled={pending} onClick={() => setDiscardOpen(true)}>Descartar cambios locales</Button>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+          {store.autosaveRestored && (
+            <span>
+              Se recuperó un borrador local. Si faltan imágenes, adjunta los archivos otra vez.
+            </span>
+          )}
+          <Button variant="ghost" size="sm" disabled={pending} onClick={() => setDiscardOpen(true)}>
+            Descartar cambios locales
+          </Button>
         </div>
       )}
       {message && <p role="status" className="text-sm">{message}</p>}
@@ -634,7 +1148,7 @@ export function BuilderLayout({
           <AlertDescription className="space-y-1 text-xs text-status-danger-fg">
             <p>
               Hay {validation.saveErrors.length} conflicto(s) que impiden persistir en el servidor.
-              Revisa cada nodo marcado en el panel de validación para resolverlos.
+              Revisa los campos marcados o el panel de «Revisión y publicación» para resolverlos.
             </p>
           </AlertDescription>
         </Alert>
@@ -653,7 +1167,7 @@ export function BuilderLayout({
                   <button
                     type="button"
                     className="underline font-medium"
-                    onClick={() => store.selectNode(col.node)}
+                    onClick={() => handleSelectNode(col.node)}
                   >
                     {col.label}
                   </button>
@@ -734,7 +1248,7 @@ export function BuilderLayout({
                   <button
                     type="button"
                     className="underline font-medium"
-                    onClick={() => store.selectNode(conflict.node)}
+                    onClick={() => handleSelectNode(conflict.node)}
                   >
                     {conflict.label}
                   </button>
@@ -770,82 +1284,79 @@ export function BuilderLayout({
           </AlertDescription>
         </Alert>
       )}
-      {error && !transition && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <div className="grid items-start gap-4 lg:grid-cols-[16.5rem_minmax(0,1fr)]">
+      {error && !publishDialogOpen && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <div
+        className={cn(
+          "grid min-w-0 items-start gap-4",
+          outlineCollapsed
+            ? "lg:grid-cols-[2.5rem_minmax(0,1fr)]"
+            : "lg:grid-cols-[16.5rem_minmax(0,1fr)]",
+        )}
+      >
         <OutlineTree
           {...common}
           selectedNode={selected}
-          onSelectNode={store.selectNode}
+          onSelectNode={(node) => handleSelectNode(node)}
           onOpenReuseSubtest={() => setReuseOpen(true)}
+          collapsed={outlineCollapsed}
+          onToggleCollapse={toggleOutlineCollapsed}
+          className="lg:self-stretch"
         />
         <div className="min-w-0 space-y-3">
-          {/* Breadcrumb minimalista con acciones de icono */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-muted-foreground">
-              <button
-                type="button"
-                onClick={() => store.selectNode({ kind: "version" })}
-                className={
-                  selected.kind === "version"
-                    ? "font-medium text-foreground"
-                    : "hover:text-foreground hover:underline"
-                }
-              >
-                Versión {doc.version.number}
-              </button>
+          {/* Línea compacta de contexto y acciones útiles */}
+          <div className="flex min-w-0 items-center justify-between gap-2 px-0.5 text-xs">
+            <div className="flex min-w-0 items-center gap-1.5 truncate text-muted-foreground">
+              {selected.kind === "version" && (
+                <span className="truncate font-medium text-foreground">Datos de versión</span>
+              )}
 
               {subtest && (
                 <>
+                  <span className="shrink-0">Subtests</span>
                   <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
                   <button
                     type="button"
                     onClick={() =>
-                      store.selectNode({ kind: "subtest", subtestDraftId: subtest.draftId })
+                      handleSelectNode(
+                        { kind: "subtest", subtestDraftId: subtest.draftId },
+                        "general",
+                      )
                     }
-                    className={
-                      selected.kind === "subtest"
-                        ? "truncate font-medium text-foreground"
-                        : "truncate hover:text-foreground hover:underline"
-                    }
+                    className="truncate hover:text-foreground hover:underline"
                   >
                     {subtest.order}. {subtest.name || subtest.code}
                   </button>
-                </>
-              )}
-
-              {item && subtest && (
-                <>
                   <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="font-mono font-semibold text-foreground">{item.code}</span>
-                  <span className="tabular-nums text-muted-foreground">
-                    {currentItemIndex + 1}/{activeSubtestItems.length}
+                  <span className="shrink-0 font-medium text-foreground">
+                    {SUBTEST_TAB_LABELS[subtestTab]}
                   </span>
+                  {item && (
+                    <>
+                      <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span className="shrink-0 font-mono font-semibold text-foreground">
+                        {item.code}
+                      </span>
+                    </>
+                  )}
                 </>
               )}
 
               {selected.kind === "dimensions" && (
-                <>
-                  <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="font-medium text-foreground">Escalas</span>
-                </>
+                <span className="truncate font-medium text-foreground">Escalas</span>
               )}
 
               {selected.kind === "baremos" && (
-                <>
-                  <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="font-medium text-foreground">Baremos</span>
-                </>
+                <span className="truncate font-medium text-foreground">Baremos</span>
               )}
 
               {selected.kind === "publish" && (
-                <>
-                  <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="font-medium text-foreground">Revisión y publicación</span>
-                </>
+                <span className="truncate font-medium text-foreground">
+                  Revisión y publicación
+                </span>
               )}
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               {selected.kind === "version" && isEditableContent && activeSubtests.length === 0 && (
                 <Button
                   type="button"
@@ -859,165 +1370,123 @@ export function BuilderLayout({
                 </Button>
               )}
 
-              {selected.kind === "subtest" && subtest && isEditableContent && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  aria-label="Añadir ítem rápido"
-                  title="Añadir ítem rápido"
-                  onClick={() => handleQuickAddItem(subtest.draftId)}
-                >
-                  <Plus className="size-4" aria-hidden="true" />
-                </Button>
-              )}
-
-              {selected.kind === "item" && subtest && item && (
-                <>
+              {(selected.kind === "subtest" || selected.kind === "item") &&
+                subtest &&
+                isEditableContent && (
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     className="size-7"
-                    aria-label="Ítem anterior"
-                    title="Ítem anterior"
-                    disabled={!prevItem}
-                    onClick={() =>
-                      prevItem &&
-                      store.selectNode({
-                        kind: "item",
-                        subtestDraftId: subtest.draftId,
-                        itemDraftId: prevItem.draftId,
-                      })
-                    }
+                    aria-label="Añadir ítem rápido"
+                    title="Añadir ítem rápido"
+                    onClick={() => handleQuickAddItem(subtest.draftId)}
                   >
-                    <ChevronLeft className="size-4" aria-hidden="true" />
+                    <Plus className="size-4" aria-hidden="true" />
                   </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    aria-label="Ítem siguiente"
-                    title="Ítem siguiente"
-                    disabled={!nextItem}
-                    onClick={() =>
-                      nextItem &&
-                      store.selectNode({
-                        kind: "item",
-                        subtestDraftId: subtest.draftId,
-                        itemDraftId: nextItem.draftId,
-                      })
-                    }
-                  >
-                    <ChevronRight className="size-4" aria-hidden="true" />
-                  </Button>
-                  {isEditableContent && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-7"
-                      aria-label="Añadir ítem rápido"
-                      title="Añadir ítem"
-                      onClick={() => handleQuickAddItem(subtest.draftId)}
-                    >
-                      <Plus className="size-4" aria-hidden="true" />
-                    </Button>
-                  )}
-                </>
-              )}
+                )}
             </div>
           </div>
 
-          {selected.kind === "version" && <VersionMetaPanel {...common} {...scoring} />}
-          {selected.kind === "subtest" && subtest && (
-            <SubtestPanel
-              {...common}
-              {...scoring}
-              key={subtest.draftId}
-              subtest={subtest}
-              scoringRules={loaded.data?.scoringRulesBySubtestId[subtest.id ?? -1]}
-              onSelectItem={(itemDraftId) => store.selectNode({ kind: "item", subtestDraftId: subtest.draftId, itemDraftId })}
-            />
-          )}
-          {selected.kind === "subtest" && subtest && (
+          {selected.kind === "version" && (
             <>
-              <OptionScoreMatrix
-                key={`matrix-${subtest.draftId}`}
-                document={doc}
-                subtest={subtest}
-                readOnly={readOnly}
-                canConfigureScoring={permissions.canConfigureScoring}
-                strategyType={versionStrategy?.strategyType}
-              />
-              <RuleParametersEditor
-                key={`rules-${subtest.draftId}`}
-                subtest={subtest}
-                readOnly={readOnly}
-                canConfigureScoring={permissions.canConfigureScoring}
-              />
+              <VersionMetaPanel {...common} {...scoring} />
+              <StepFooter {...currentNav} />
             </>
           )}
-          {selected.kind === "dimensions" && (
-            <DimensionsPanel
+          {(selected.kind === "subtest" || selected.kind === "item") && subtest && (
+            <SubtestPanel
               document={doc}
-              readOnly={readOnly}
-              canConfigureScoring={permissions.canConfigureScoring}
-            />
-          )}
-          {item && subtest && (
-            <ItemEditor
-              {...copyOptions}
-              key={item.draftId}
-              item={item}
               subtest={subtest}
               validation={validation}
               readOnly={readOnly}
+              canEdit={permissions.canEdit}
+              canConfigureScoring={permissions.canConfigureScoring}
+              strategies={strategies.data ?? []}
+              scoringRules={loaded.data?.scoringRulesBySubtestId[subtest.id ?? -1]}
               onDispatch={dispatch}
               onRegisterPendingFile={store.registerPendingFile}
               onRemovePendingFile={store.removePendingFile}
+              activeTab={subtestTab}
+              onTabChange={setSubtestTab}
+              focusedItemDraftId={item?.draftId ?? null}
+              onFocusItem={(itemDraftId) => {
+                if (itemDraftId) {
+                  store.selectNode({
+                    kind: "item",
+                    subtestDraftId: subtest.draftId,
+                    itemDraftId,
+                  });
+                  setSubtestTab("items");
+                } else {
+                  store.selectNode({
+                    kind: "subtest",
+                    subtestDraftId: subtest.draftId,
+                  });
+                }
+              }}
+              scoringContent={
+                <div className="min-w-0 space-y-4">
+                  <OptionScoreMatrix
+                    key={`matrix-${subtest.draftId}`}
+                    document={doc}
+                    subtest={subtest}
+                    readOnly={readOnly}
+                    canConfigureScoring={permissions.canConfigureScoring}
+                    strategyType={versionStrategy?.strategyType}
+                  />
+                  <RuleParametersEditor
+                    key={`rules-${subtest.draftId}`}
+                    subtest={subtest}
+                    readOnly={readOnly}
+                    canConfigureScoring={permissions.canConfigureScoring}
+                  />
+                </div>
+              }
+              navigation={subtestOuterNav}
+              onDeleted={() => setSubtestTab("general")}
             />
+          )}
+          {selected.kind === "dimensions" && (
+            <>
+              <DimensionsPanel
+                document={doc}
+                readOnly={readOnly}
+                canConfigureScoring={permissions.canConfigureScoring}
+              />
+              <StepFooter {...currentNav} />
+            </>
           )}
           {selected.kind === "baremos" && (
             <BaremoEditor
               {...common}
               selectedBaremoDraftId={selected.baremoDraftId}
               onSelectBaremo={(baremoDraftId) => store.selectNode({ kind: "baremos", baremoDraftId })}
+              navigation={currentNav}
             />
           )}
           {selected.kind === "publish" && (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-xs)]">
-              <div className="space-y-0.5">
-                <h3 className="text-sm font-semibold text-foreground">
-                  Publicación · Versión {doc.version.number}
-                </h3>
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  {activeSubtests.length} subtest(s) ·{" "}
-                  {activeSubtests.reduce(
-                    (acc, entry) => acc + entry.items.filter(isActiveDraftNode).length,
-                    0,
-                  )}{" "}
-                  ítem(s) · {doc.baremos.filter(isActiveDraftNode).length} baremo(s)
-                </p>
-              </div>
-              {canTransition && (
-                <Button
-                  size="sm"
-                  disabled={pending || !(action === "approve" ? validation.canApprove : validation.canPublish)}
-                  onClick={() => { setError(undefined); setTransition(action); }}
-                >
-                  {action === "approve" ? "Aprobar versión" : "Publicar versión"}
-                </Button>
-              )}
-            </div>
+            <>
+              <PublishPanel
+                document={doc}
+                validation={validation}
+                canTransition={canTransition}
+                canPublish={canPublishVersion}
+                hasUnsavedChanges={dirty}
+                pending={pending}
+                verifying={verifying}
+                verification={verification}
+                verificationStale={verificationStale}
+                onVerify={() => void runDeepCheck()}
+                onPublish={() => {
+                  setError(undefined);
+                  setPublishDialogOpen(true);
+                }}
+                onNavigateToNode={(node, tab) => handleSelectNode(node, tab)}
+              />
+              <StepFooter back={currentNav.back} next={undefined} />
+            </>
           )}
-          <ProblemsPanel
-            report={validation}
-            defaultOpen={selected.kind === "publish"}
-            onSelect={store.selectNode}
-          />
         </div>
       </div>
       {previewOpen && <PreviewRunner document={doc} onClose={() => setPreviewOpen(false)} />}
@@ -1035,6 +1504,7 @@ export function BuilderLayout({
             const imported = useBuilderStore.getState().document?.subtests.at(-1);
             if (imported) {
               store.selectNode({ kind: "subtest", subtestDraftId: imported.draftId });
+              setSubtestTab("general");
               // Mapa de identidad ítem/opción de origen ↔ borrador, antes de cualquier edición.
               store.addPendingScaleCopy(buildPendingScaleCopy(imported, template, source));
             }
@@ -1042,15 +1512,21 @@ export function BuilderLayout({
           }}
         />
       )}
-      {transition && (
+      {publishDialogOpen && (
         <PublishDialog
-          action={transition}
           document={doc}
           validation={validation}
-          pending={pending}
+          canConfirm={canPublishVersion}
+          extraWarnings={verification?.warnings.map((w) => w.message)}
+          extraErrors={
+            verification && !verification.passed
+              ? verification.errors.map((e) => e.message)
+              : undefined
+          }
+          pending={pending || verifying}
           error={error}
-          onClose={() => { setTransition(undefined); setError(undefined); }}
-          onConfirm={() => void changeStatus()}
+          onClose={() => { setPublishDialogOpen(false); setError(undefined); }}
+          onConfirm={() => void confirmPublish()}
         />
       )}
       <ConfirmDialog

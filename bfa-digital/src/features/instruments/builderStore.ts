@@ -388,6 +388,41 @@ function getCurrentUserId(): string | null {
   return useStaffAuth.getState().user?.id ?? null;
 }
 
+/**
+ * Libera los archivos pendientes que solo referenciaban documentos que salen del historial
+ * (rehacer descartado o pasado recortado). Los referenciados por el documento vigente o por el
+ * historial que se conserva siguen disponibles; los recién registrados y aún sin adjuntar no se
+ * tocan porque no aparecen en los documentos descartados.
+ */
+function prunePendingFilesFromDroppedHistory(
+  pendingFiles: Record<string, PendingFileEntry>,
+  droppedDocs: readonly VersionDocument[],
+  keptDocs: readonly VersionDocument[],
+): Record<string, PendingFileEntry> {
+  if (droppedDocs.length === 0) return pendingFiles;
+  const candidates = new Set<string>();
+  for (const doc of droppedDocs) {
+    for (const upload of collectPendingImageUploads(doc)) candidates.add(upload.pendingFileId);
+  }
+  if (candidates.size === 0) return pendingFiles;
+  for (const doc of keptDocs) {
+    for (const upload of collectPendingImageUploads(doc)) candidates.delete(upload.pendingFileId);
+  }
+  let next = pendingFiles;
+  for (const id of candidates) {
+    const entry = pendingFiles[id];
+    if (!entry) continue;
+    try {
+      URL.revokeObjectURL(entry.previewUrl);
+    } catch {
+      // Ignorar si ya estaba revocada
+    }
+    if (next === pendingFiles) next = { ...pendingFiles };
+    delete next[id];
+  }
+  return next;
+}
+
 function revokePendingUrls(pendingFiles: Record<string, PendingFileEntry>): void {
   for (const entry of Object.values(pendingFiles)) {
     try {
@@ -902,7 +937,14 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
     const nextDoc = documentReducer(currentDoc, action);
     if (nextDoc === currentDoc) return;
 
-    const nextPast = [...state.past, currentDoc].slice(-MAX_HISTORY);
+    const fullPast = [...state.past, currentDoc];
+    const nextPast = fullPast.slice(-MAX_HISTORY);
+    const droppedPast = fullPast.slice(0, fullPast.length - nextPast.length);
+    const nextPendingFiles = prunePendingFilesFromDroppedHistory(
+      state.pendingFiles,
+      [...state.future, ...droppedPast],
+      [nextDoc, ...nextPast],
+    );
     const nextSelected = reconcileSelectedNode(nextDoc, state.selectedNode);
     const { autosaveSavedAt } = syncAutosaveForDocument(
       getCurrentUserId(),
@@ -921,6 +963,7 @@ export const useBuilderStore = create<BuilderState>()((set, get) => ({
       future: [],
       selectedNode: nextSelected,
       autosaveSavedAt,
+      pendingFiles: nextPendingFiles,
     });
   },
 

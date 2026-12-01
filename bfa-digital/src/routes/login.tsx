@@ -25,13 +25,6 @@ export const Route = createFileRoute("/login")({
   }
 });
 
-const DEMO_ROLES = [
-  { v: "aplicador", l: "Aplicador (Clave: 1234)" },
-  { v: "psicologo", l: "Psicólogo (Clave: 1234)" },
-  { v: "consultor", l: "Consultor (Clave: 1234)" },
-  { v: "admin", l: "Administrador (Clave: 1234)" },
-];
-
 function LoginRoute() {
   const navigate = useNavigate();
   const router = useRouter();
@@ -75,12 +68,6 @@ function LoginRoute() {
     } finally {
       if (isLatestSubmit()) setLoading(false);
     }
-  };
-
-  const handleDemoFill = (role: string) => {
-    setUserInput(role);
-    setPass("1234");
-    setErr("");
   };
 
   return (
@@ -148,24 +135,7 @@ function LoginRoute() {
                   disabled={loading}
                 />
               </div>
-              
-              <div className="space-y-2">
-                <Label className="text-xs text-muted-foreground">Accesos Rápidos (DEMO)</Label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {DEMO_ROLES.map((r) => (
-                    <button
-                      key={r.v}
-                      type="button"
-                      onClick={() => handleDemoFill(r.v)}
-                      disabled={loading}
-                      className="text-xs rounded border border-border bg-muted/40 hover:bg-muted py-1.5 px-2 text-left transition text-foreground truncate"
-                    >
-                      {r.l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
+            
               <div className="flex justify-end">
                 <button
                   type="button"

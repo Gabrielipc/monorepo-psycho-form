@@ -196,8 +196,22 @@ describe("OutlineTree", () => {
     expect(within(sub20Container).getByRole("img", { name: "Con errores" })).toBeInTheDocument();
   });
 
-  it("permite agregar subtest y agregar ítem desde plantilla BFA", async () => {
-    const doc = createCleanDocument();
+  it("permite agregar subtest y agregar ítem con las cuatro opciones unificadas", async () => {
+    const base = createCleanDocument();
+    const doc: VersionDocument = {
+      ...base,
+      subtests: [
+        {
+          ...base.subtests[0]!,
+          items: [
+            {
+              ...base.subtests[0]!.items[0]!,
+              timeLimitSeconds: 60,
+            },
+          ],
+        },
+      ],
+    };
     const validation = validateVersionDocument(doc);
     const onDispatch = vi.fn();
     const onSelectNode = vi.fn();
@@ -215,7 +229,7 @@ describe("OutlineTree", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /\+ Nuevo subtest/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Nuevosubtest/i }));
     expect(onDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "ADD_SUBTEST",
@@ -228,21 +242,29 @@ describe("OutlineTree", () => {
       subtestDraftId: addSubtestAction.input.draftId,
     });
 
-    // Abrir DropdownMenu de "+ Nuevo ítem" con pointerDown (Radix trigger)
-    const addItemTrigger = screen.getByRole("button", { name: /\+ Nuevo ítem/i });
+    // Abrir DropdownMenu de "Nuevo ítem" con pointerDown (Radix trigger)
+    const addItemTrigger = screen.getByRole("button", { name: /Nuevo ítem/i });
     fireEvent.pointerDown(addItemTrigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
     fireEvent.click(addItemTrigger);
 
-    const bfaOption = await waitFor(() =>
-      screen.getByRole("menuitem", { name: /BFA · Comparación de imágenes/i }),
+    const mcOption = await waitFor(() =>
+      screen.getByRole("menuitem", { name: /Opción múltiple/i }),
     );
-    fireEvent.click(bfaOption);
+    expect(screen.getByRole("menuitem", { name: /Verdadero \/ Falso/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Numérica/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /En blanco/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: /BFA · Comparación de imágenes/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Texto abierto/i })).not.toBeInTheDocument();
+
+    fireEvent.click(mcOption);
 
     expect(onDispatch).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "ADD_ITEM",
         subtestDraftId: "sub-20",
-        templateId: "bfa_comparacion_imagenes",
+        templateId: "razonamiento_verbal",
         input: expect.objectContaining({ draftId: expect.stringMatching(/^item-/) }),
       }),
     );
@@ -250,6 +272,12 @@ describe("OutlineTree", () => {
     const addItemCall = onDispatch.mock.calls.find((c) => c[0].type === "ADD_ITEM")![0] as {
       input: { draftId: string };
     };
+    expect(onDispatch).toHaveBeenCalledWith({
+      type: "UPDATE_ITEM",
+      subtestDraftId: "sub-20",
+      itemDraftId: addItemCall.input.draftId,
+      patch: { itemType: "SOLO_TEXTO", timeLimitSeconds: 60 },
+    });
     expect(onSelectNode).toHaveBeenCalledWith({
       kind: "item",
       subtestDraftId: "sub-20",
@@ -341,10 +369,10 @@ describe("OutlineTree", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: /\+ Nuevo subtest/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Nuevosubtest/i })).toBeDisabled();
     expect(screen.queryByRole("button", { name: /\+ Reutilizar/i })).not.toBeInTheDocument();
 
-    for (const btn of screen.getAllByRole("button", { name: /\+ Nuevo ítem/i })) {
+    for (const btn of screen.getAllByRole("button", { name: /Nuevo ítem/i })) {
       expect(btn).toBeDisabled();
     }
     for (const btn of screen.getAllByRole("button", { name: "Mover subtest arriba" })) {
@@ -402,6 +430,56 @@ describe("OutlineTree", () => {
     expect(
       screen.getByRole("button", { name: new RegExp(`Revisión y publicación.*${passed}/${total}`) }),
     ).toBeInTheDocument();
+  });
+
+  it("permite contraer y expandir el árbol lateral con botones accesibles", () => {
+    const doc = createCleanDocument();
+    const validation = validateVersionDocument(doc);
+    const onToggleCollapse = vi.fn();
+
+    const { rerender } = render(
+      <OutlineTree
+        document={doc}
+        selectedNode={{ kind: "version" }}
+        validation={validation}
+        readOnly={false}
+        canEdit={true}
+        canConfigureBaremos={true}
+        onSelectNode={vi.fn()}
+        onDispatch={vi.fn()}
+        collapsed={false}
+        onToggleCollapse={onToggleCollapse}
+      />,
+    );
+
+    const collapseBtn = screen.getByRole("button", { name: "Contraer estructura" });
+    expect(collapseBtn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Estructura")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Datos de versión/i })).toBeInTheDocument();
+    fireEvent.click(collapseBtn);
+    expect(onToggleCollapse).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <OutlineTree
+        document={doc}
+        selectedNode={{ kind: "version" }}
+        validation={validation}
+        readOnly={false}
+        canEdit={true}
+        canConfigureBaremos={true}
+        onSelectNode={vi.fn()}
+        onDispatch={vi.fn()}
+        collapsed={true}
+        onToggleCollapse={onToggleCollapse}
+      />,
+    );
+
+    const expandBtn = screen.getByRole("button", { name: "Expandir estructura" });
+    expect(expandBtn).toHaveAttribute("aria-expanded", "false");
+    expect(within(expandBtn).getByText("Estructura")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Datos de versión/i })).not.toBeInTheDocument();
+    fireEvent.click(expandBtn);
+    expect(onToggleCollapse).toHaveBeenCalledTimes(2);
   });
 });
 

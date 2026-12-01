@@ -133,6 +133,10 @@ describe("DimensionsPanel (F3)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Nueva escala/i }));
 
     expect(screen.getByLabelText("Orden")).toHaveValue(4);
+    const form = screen.getByRole("button", { name: "Crear escala" }).closest("form")!;
+    expect(form.querySelector(".lg\\:grid-cols-4")).toBeNull();
+    expect(form.querySelector(".sm\\:grid-cols-3")).toBeNull();
+    expect(form.querySelectorAll(".sm\\:grid-cols-2").length).toBeGreaterThanOrEqual(2);
 
     fireEvent.change(screen.getByLabelText(/Código/i), { target: { value: "ESC-RAZ" } });
     fireEvent.change(screen.getByLabelText(/Nombre/i), { target: { value: "Razonamiento" } });

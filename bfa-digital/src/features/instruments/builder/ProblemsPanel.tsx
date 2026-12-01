@@ -7,7 +7,7 @@ import type { DocumentNodeRef, ValidationReport } from "../document";
 
 export function ProblemsPanel({
   report,
-  defaultOpen = true,
+  defaultOpen = false,
   onSelect,
 }: {
   report: ValidationReport;
@@ -22,7 +22,7 @@ export function ProblemsPanel({
   return (
     <section
       aria-label="Problemas de la versión"
-      className="rounded-lg border border-border bg-card shadow-[var(--shadow-xs)]"
+      className="min-w-0 rounded-lg border border-border bg-card shadow-[var(--shadow-xs)]"
     >
       <button
         type="button"

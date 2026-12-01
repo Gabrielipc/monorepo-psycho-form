@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { AlertTriangle, ImagePlus, Trash2 } from "lucide-react";
+import { AlertTriangle, ImagePlus, RefreshCw, Trash2 } from "lucide-react";
 
 import { Alert, AlertDescription } from "../../../app/components/ui/alert";
 import { Button } from "../../../app/components/ui/button";
@@ -16,9 +16,11 @@ import { cn } from "../../../app/components/ui/utils";
 import { StaffImage } from "../StaffImage";
 import { isActiveDraftNode, type DocumentImage } from "../document";
 
-export const MAX_IMAGE_FILE_SIZE_BYTES = 5 * 1024 * 1024;
+export const MAX_IMAGE_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 
-const ACCEPTED_IMAGE_MIME_TYPES = "image/png,image/jpeg,image/webp,image/gif";
+export const ACCEPTED_IMAGE_MIME_TYPES_LIST = ["image/png", "image/jpeg", "image/webp"] as const;
+const ACCEPTED_IMAGE_MIME_TYPE_SET: ReadonlySet<string> = new Set(ACCEPTED_IMAGE_MIME_TYPES_LIST);
+const ACCEPTED_IMAGE_MIME_TYPES = ACCEPTED_IMAGE_MIME_TYPES_LIST.join(",");
 
 const ITEM_IMAGE_ROLES = [
   { value: "ENUNCIADO", label: "Enunciado" },
@@ -27,6 +29,8 @@ const ITEM_IMAGE_ROLES = [
   { value: "APOYO", label: "Apoyo" },
 ] as const;
 
+export type ImageFieldVariant = "default" | "compact" | "inline";
+
 export interface ImageFieldProps {
   kind: "item" | "option";
   images: readonly DocumentImage[];
@@ -34,7 +38,11 @@ export interface ImageFieldProps {
   canEdit: boolean;
   maxImages?: number;
   compact?: boolean;
+  variant?: ImageFieldVariant;
+  hideAltText?: boolean;
+  onFileError?: (error: string | null) => void;
   onAttachFile: (file: File) => void;
+  onReplaceFile?: (imageDraftId: string, file: File) => void;
   onUpdateImage: (
     imageDraftId: string,
     patch: Partial<Pick<DocumentImage, "altText" | "role" | "order">>,
@@ -53,36 +61,60 @@ export function ImageField({
   canEdit,
   maxImages,
   compact = false,
+  variant,
+  hideAltText = false,
+  onFileError,
   onAttachFile,
+  onReplaceFile,
   onUpdateImage,
   onDeleteImage,
 }: ImageFieldProps) {
   const fieldId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const replacingImageDraftIdRef = useRef<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
 
+  const resolvedVariant: ImageFieldVariant = variant ?? (compact ? "compact" : "default");
+  const isCompact = resolvedVariant === "compact";
+  const isInline = resolvedVariant === "inline";
   const isLocked = readOnly || !canEdit;
   const activeImages = [...images.filter(isActiveDraftNode)].sort((a, b) => a.order - b.order);
   const reachedMax = maxImages !== undefined && activeImages.length >= maxImages;
   const attachDisabled = isLocked || reachedMax;
 
+  const updateFileError = (message: string | null) => {
+    setFileError(message);
+    onFileError?.(message);
+  };
+
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    const replacingDraftId = replacingImageDraftIdRef.current;
+    replacingImageDraftIdRef.current = null;
     event.target.value = "";
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      setFileError("El archivo seleccionado debe ser una imagen válida (PNG, JPG, WebP o GIF).");
+    if (!ACCEPTED_IMAGE_MIME_TYPE_SET.has(file.type.toLowerCase())) {
+      updateFileError("El archivo seleccionado debe ser una imagen válida (PNG, JPG o WebP).");
       return;
     }
 
     if (file.size > MAX_IMAGE_FILE_SIZE_BYTES) {
-      setFileError("La imagen supera el tamaño máximo permitido de 5 MB.");
+      updateFileError("La imagen supera el tamaño máximo permitido de 25 MB.");
       return;
     }
 
-    setFileError(null);
+    updateFileError(null);
+    if (replacingDraftId) {
+      onReplaceFile?.(replacingDraftId, file);
+      return;
+    }
     onAttachFile(file);
+  };
+
+  const openFilePicker = (replaceImageDraftId: string | null = null) => {
+    replacingImageDraftIdRef.current = replaceImageDraftId;
+    fileInputRef.current?.click();
   };
 
   const fileInput = (
@@ -93,7 +125,7 @@ export function ImageField({
       accept={ACCEPTED_IMAGE_MIME_TYPES}
       aria-label="Seleccionar archivo de imagen"
       className="sr-only"
-      disabled={attachDisabled}
+      disabled={isLocked}
       onChange={handleFileChange}
     />
   );
@@ -101,14 +133,14 @@ export function ImageField({
   const attachButton = (
     <Button
       type="button"
-      variant={compact ? "ghost" : "outline"}
+      variant={isCompact || isInline ? "ghost" : "outline"}
       size="icon"
       aria-label="Adjuntar imagen"
       title="Adjuntar imagen"
       disabled={attachDisabled}
-      onClick={() => fileInputRef.current?.click()}
+      onClick={() => openFilePicker(null)}
       className={cn(
-        compact
+        isCompact || isInline
           ? "size-7 text-muted-foreground hover:text-foreground"
           : "size-8 text-muted-foreground hover:text-foreground",
       )}
@@ -117,7 +149,87 @@ export function ImageField({
     </Button>
   );
 
-  if (compact && activeImages.length === 0 && !fileError) {
+  if (isInline) {
+    return (
+      <div
+        className="flex min-w-0 max-w-full flex-col items-end gap-1"
+        data-slot="image-field"
+        data-kind={kind}
+        data-variant="inline"
+      >
+        {fileInput}
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
+          {activeImages.map((img) => {
+            const altInputId = `${fieldId}-alt-${img.draftId}`;
+            return (
+              <div
+                key={img.draftId}
+                data-slot="image-field-item"
+                className="flex shrink-0 items-center gap-1.5"
+              >
+                <StaffImage
+                  resourceId={img.resourceId}
+                  previewUrl={img.previewUrl}
+                  alt={img.altText || img.fileName || "Imagen"}
+                  compact
+                  className="size-14 shrink-0 rounded border border-border bg-white p-0.5 object-contain"
+                />
+                {!hideAltText && (
+                  <Input
+                    id={altInputId}
+                    value={img.altText}
+                    disabled={isLocked}
+                    aria-label="Texto alternativo (alt)"
+                    placeholder="Texto alternativo..."
+                    className="h-7 w-32 text-xs"
+                    onChange={(event) =>
+                      onUpdateImage(img.draftId, { altText: event.target.value })
+                    }
+                  />
+                )}
+                <div className="flex flex-col gap-0.5">
+                  {onReplaceFile && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Reemplazar imagen"
+                      title="Reemplazar imagen"
+                      disabled={isLocked}
+                      onClick={() => openFilePicker(img.draftId)}
+                      className="size-6 text-muted-foreground hover:text-foreground"
+                    >
+                      <RefreshCw className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Eliminar imagen"
+                    title="Eliminar imagen"
+                    disabled={isLocked}
+                    onClick={() => onDeleteImage(img.draftId)}
+                    className="size-6 text-muted-foreground hover:bg-status-danger-bg hover:text-status-danger-fg"
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+          {!reachedMax && attachButton}
+        </div>
+        {fileError && !onFileError && (
+          <p role="alert" className="max-w-56 text-right text-xs text-status-danger-fg">
+            {fileError}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (isCompact && activeImages.length === 0 && !fileError) {
     return (
       <div className="inline-flex items-center" data-slot="image-field" data-kind={kind}>
         {fileInput}
@@ -130,7 +242,7 @@ export function ImageField({
     <div
       className={cn(
         "space-y-2.5",
-        compact && "order-last mt-1 w-full basis-full border-t border-border pt-2",
+        isCompact && "order-last mt-1 w-full basis-full border-t border-border pt-2",
       )}
       data-slot="image-field"
       data-kind={kind}
@@ -159,7 +271,9 @@ export function ImageField({
       )}
 
       {activeImages.length > 0 && (
-        <div className={cn("grid gap-2.5", compact ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2")}>
+        <div
+          className={cn("grid gap-2.5", isCompact ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2")}
+        >
           {activeImages.map((img, index) => {
             const altInputId = `${fieldId}-alt-${img.draftId}`;
             const roleSelectId = `${fieldId}-role-${img.draftId}`;
@@ -174,7 +288,7 @@ export function ImageField({
                 data-slot="image-field-item"
                 className={cn(
                   "flex flex-col gap-2.5 rounded-md border border-border bg-muted/20",
-                  compact ? "p-2.5" : "p-3",
+                  isCompact ? "p-2.5" : "p-3",
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -214,8 +328,8 @@ export function ImageField({
                     resourceId={img.resourceId}
                     previewUrl={img.previewUrl}
                     alt={img.altText || img.fileName || "Imagen"}
-                    compact={compact}
-                    className={compact ? "max-h-24" : "max-h-48"}
+                    compact={isCompact}
+                    className={isCompact ? "max-h-24" : "max-h-48"}
                   />
                 </div>
 

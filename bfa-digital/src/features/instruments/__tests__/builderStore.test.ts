@@ -103,6 +103,40 @@ describe("builderStore", () => {
     expect(useBuilderStore.getState().past).toHaveLength(MAX_HISTORY);
   });
 
+  it("libera los archivos pendientes que solo quedaban en un rehacer descartado", () => {
+    useBuilderStore.getState().initDocument(createCleanDocument());
+    const attach = (name: string, draftId: string) => {
+      const pending = useBuilderStore.getState().registerPendingFile(new File(["img"], name, { type: "image/png" }));
+      useBuilderStore.getState().dispatch({
+        type: "ATTACH_ITEM_IMAGE",
+        subtestDraftId: "sub-20",
+        itemDraftId: "item-30",
+        image: {
+          draftId,
+          pendingFileId: pending.pendingFileId,
+          previewUrl: pending.previewUrl,
+          fileName: pending.fileName,
+          altText: "",
+        },
+      });
+      return pending;
+    };
+
+    const kept = attach("a.png", "img-a");
+    const discarded = attach("b.png", "img-b");
+    useBuilderStore.getState().undo();
+    // B sigue recuperable con rehacer.
+    expect(useBuilderStore.getState().getPendingFilesMap()[discarded.pendingFileId]).toBeDefined();
+
+    // Una edición nueva descarta el rehacer: B deja de ser alcanzable y se libera; A se conserva.
+    useBuilderStore.getState().dispatch({ type: "UPDATE_VERSION_META", patch: { instructions: "Otra" } });
+    const files = useBuilderStore.getState().getPendingFilesMap();
+    expect(files[discarded.pendingFileId]).toBeUndefined();
+    expect(files[kept.pendingFileId]).toBeDefined();
+    expect(revokedUrls).toContain(discarded.previewUrl);
+    expect(revokedUrls).not.toContain(kept.previewUrl);
+  });
+
   it("bloquea ediciones en versiones no-BORRADOR y limpia autosave previo", () => {
     const key = getDraftStorageKey("user-1", 10);
     const dirtyDraft = createCleanDocument();
