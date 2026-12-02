@@ -680,6 +680,21 @@ describe("deepCheckVersionDocument", () => {
       ).toBe(true);
     });
 
+    it("ignora una clave heredada ligada a una regla inactiva o con revisión manual", async () => {
+      const doc = keylessDocument();
+      doc.subtests[0]!.items[0]!.answerKey = {
+        ...createCleanDocument().subtests[0]!.items[0]!.answerKey!,
+        requiresManualReview: true,
+      };
+      const inactiveKeyRule = await run(doc, undefined, [{ ...ACTIVE_RULE, active: false }, MATRIX_RULE]);
+      expect(inactiveKeyRule.errors).toEqual([]);
+      expect(inactiveKeyRule.passed).toBe(true);
+
+      const activeKeyRule = await run(doc, undefined, [ACTIVE_RULE, MATRIX_RULE]);
+      expect(activeKeyRule.errors).toEqual([]);
+      expect(activeKeyRule.warnings.some((w) => w.message.includes("revisión manual"))).toBe(false);
+    });
+
     it("CLAVE_SIMPLE conserva la exigencia de clave y de fila por opción", async () => {
       // Sin clave: sigue fallando (MISSING_ANSWER_KEY / opción correcta).
       const noKey = await run(undefined, undefined, [ACTIVE_RULE, MATRIX_RULE], CLAVE_SIMPLE_STRATEGY);

@@ -429,7 +429,9 @@ export async function deepCheckVersionDocument(
             subtestTab: "items",
           });
         }
-      } else {
+      } else if (usesAnswerKeys) {
+        // Una estrategia sin clave (MATRIZ_DIMENSIONAL) ignora las claves guardadas: ni su regla ni su
+        // revisión manual afectan la calificación, así que no se verifican.
         // En el backend (`ClaveRespuesta.reglaCalificacion` es @NotNull y `ClaveRespuestaLookupRepository`
         // filtra `r.activa = true` y `r.estado in PUBLICATION_CANDIDATE`, es decir distinto de RETIRADO),
         // una clave sin `ruleId` o ligada a una regla inactiva, retirada o inexistente en el subtest es
