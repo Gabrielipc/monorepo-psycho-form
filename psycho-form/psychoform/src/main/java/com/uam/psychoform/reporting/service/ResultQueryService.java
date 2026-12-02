@@ -264,7 +264,8 @@ public class ResultQueryService {
                 List<OpcionItem> itemOptions = optionsByItemId.getOrDefault(item.getId(), List.of());
                 ClaveRespuesta key = keysByItemId.get(item.getId());
                 // Misma precedencia que la calificacion: filas del conjunto, codigos esperados, opcion singular.
-                java.util.Set<Long> correctOptionIds = key == null ? java.util.Set.of()
+                // Sin aciertos (p. ej. MATRIZ_DIMENSIONAL) ninguna opcion es "correcta", aunque haya una clave guardada.
+                java.util.Set<Long> correctOptionIds = key == null || !correctnessApplies ? java.util.Set.of()
                         : ClaveCorrectnessEvaluator.correctOptionIds(item.getTipoRespuesta(), key,
                                 optionSetsByKeyId.get(key.getId()),
                                 itemOptions.stream()

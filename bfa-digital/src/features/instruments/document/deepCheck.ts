@@ -657,22 +657,43 @@ export async function deepCheckVersionDocument(
             .sort((a, b) => a.order - b.order);
 
           for (const entry of activeItems) {
-            if (!OPTION_RESPONSE_TYPES.has(entry.responseType)) continue;
+            const itemLabel = entry.code.trim() || entry.draftId;
+            if (!OPTION_RESPONSE_TYPES.has(entry.responseType)) {
+              if (strictMatrix) {
+                // MatrizDimensionalScoringStrategy.validateConfiguration: solo se califican ítems de opciones.
+                missingOptionScores += 1;
+                push({
+                  category: "escalas",
+                  status: "error",
+                  message: `El ítem «${itemLabel}» (${subtestLabel}) no se responde con opciones y no se puede calificar con la matriz opción–escala.`,
+                  node: { kind: "subtest", subtestDraftId: subtest.draftId },
+                  subtestTab: "scoring",
+                });
+              }
+              continue;
+            }
             // DimensionAccumulator.addKeyed solo usa matriz cuando !manualReview() && itemHasMatrix(item).
+            // MATRIZ_DIMENSIONAL ignora la revisión manual y siempre exige matriz.
             const activeKey =
               entry.answerKey !== null && isActiveDraftNode(entry.answerKey)
                 ? entry.answerKey
                 : null;
-            if (activeKey?.requiresManualReview) continue;
+            if (activeKey?.requiresManualReview && !strictMatrix) continue;
 
             const applicableRules = subtestMatrixRules.filter(
               (rule) => rule.itemId === null || rule.itemId === entry.id,
             );
             if (applicableRules.length === 0 && !strictMatrix) continue;
 
+            // Con MATRIZ_DIMENSIONAL solo cuentan las opciones activas en el servidor (OptionInfo::active).
             const itemOptionIds = new Set(
               entry.options
-                .filter((opt) => isActiveDraftNode(opt) && opt.id !== null)
+                .filter(
+                  (opt) =>
+                    isActiveDraftNode(opt) &&
+                    opt.id !== null &&
+                    (!strictMatrix || opt.persistedInactive !== true),
+                )
                 .map((opt) => opt.id!),
             );
             if (itemOptionIds.size === 0 && !strictMatrix) continue;
@@ -695,7 +716,6 @@ export async function deepCheckVersionDocument(
                 // Igual que MatrizDimensionalScoringStrategy.validateConfiguration: el ítem debe tener
                 // al menos una opción activa con puntaje en la matriz.
                 missingOptionScores += 1;
-                const itemLabel = entry.code.trim() || entry.draftId;
                 push({
                   category: "escalas",
                   status: "error",
@@ -718,7 +738,6 @@ export async function deepCheckVersionDocument(
             );
             if (activeOptions.length > 0 && unscored.length > 0) {
               missingOptionScores += 1;
-              const itemLabel = entry.code.trim() || entry.draftId;
               const optionLabels = unscored
                 .map((opt) => opt.code.trim() || opt.draftId)
                 .join(", ");

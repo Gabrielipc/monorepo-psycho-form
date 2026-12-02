@@ -645,6 +645,41 @@ describe("deepCheckVersionDocument", () => {
       expect(inactive.errors.some((e) => e.message.includes("requiere una matriz opción–escala"))).toBe(true);
     });
 
+    it("un ítem con revisión manual también exige fila utilizable (la estrategia la ignora)", async () => {
+      const doc = keylessDocument();
+      doc.subtests[0]!.items[0]!.answerKey = {
+        ...createCleanDocument().subtests[0]!.items[0]!.answerKey!,
+        requiresManualReview: true,
+      };
+      const report = await run(doc, []);
+      expect(report.passed).toBe(false);
+      expect(
+        report.errors.some((e) => e.category === "escalas" && e.message.includes("ninguna opción activa con fila utilizable")),
+      ).toBe(true);
+    });
+
+    it("una fila que solo pertenece a una opción inactiva no cuenta", async () => {
+      const doc = keylessDocument();
+      doc.subtests[0]!.items[0]!.options.find((opt) => opt.id === 40)!.persistedInactive = true;
+      const report = await run(doc, [
+        { id: 1, ruleId: 81, optionId: 40, dimensionId: 501, score: 1, weight: 1, active: true },
+      ]);
+      expect(report.passed).toBe(false);
+      expect(
+        report.errors.some((e) => e.category === "escalas" && e.message.includes("ninguna opción activa con fila utilizable")),
+      ).toBe(true);
+    });
+
+    it("un ítem que no se responde con opciones es error de matriz", async () => {
+      const doc = keylessDocument();
+      doc.subtests[0]!.items[0]!.responseType = "NUMERICA";
+      const report = await run(doc);
+      expect(report.passed).toBe(false);
+      expect(
+        report.errors.some((e) => e.category === "escalas" && e.message.includes("no se responde con opciones")),
+      ).toBe(true);
+    });
+
     it("CLAVE_SIMPLE conserva la exigencia de clave y de fila por opción", async () => {
       // Sin clave: sigue fallando (MISSING_ANSWER_KEY / opción correcta).
       const noKey = await run(undefined, undefined, [ACTIVE_RULE, MATRIX_RULE], CLAVE_SIMPLE_STRATEGY);

@@ -317,7 +317,7 @@ export function AttemptDetailPage({ attemptId: rawId }: { attemptId: string }) {
                 {subtest.items.length === 0 ? (
                   <EmptyState title="Sin ítems" description="Este subtest no tiene ítems para mostrar." />
                 ) : (
-                  subtest.items.map((item) => <ItemCard key={item.itemId} item={item} showKey={finished} />)
+                  subtest.items.map((item) => <ItemCard key={item.itemId} item={item} showKey={finished && detail.correctnessApplies} />)
                 )}
               </TabsContent>
             ))}

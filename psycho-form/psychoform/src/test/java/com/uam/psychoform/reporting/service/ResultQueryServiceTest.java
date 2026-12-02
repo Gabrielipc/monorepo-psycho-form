@@ -349,6 +349,22 @@ class ResultQueryServiceTest {
         assertThat(opcionesCorrectas(d)).containsExactly("B");
     }
 
+    @Test
+    void detalleSinAciertosNoMarcaOpcionesCorrectasAunqueHayaUnaClaveGuardada() {
+        DetalleEscenario d = detalleEscenario(com.uam.psychoform.instrument.model.TipoRespuesta.OPCION_UNICA);
+        d.opciones.addAll(List.of(opcion(1L, "A", d.item), opcion(2L, "B", d.item)));
+        d.clave.setOpcionCorrecta(d.opciones.get(1));
+        estrategiaDeLaVersion(d, "MATRIZ_DIMENSIONAL");
+
+        assertThat(serviceWithStrategies().getDetailedAttemptResult(7L).subtests().getFirst().items().getFirst()
+                .options()).noneMatch(ResultQueryService.OptionDetailedResponseView::isCorrect);
+
+        estrategiaDeLaVersion(d, "CLAVE_SIMPLE");
+        assertThat(serviceWithStrategies().getDetailedAttemptResult(7L).subtests().getFirst().items().getFirst()
+                .options()).filteredOn(ResultQueryService.OptionDetailedResponseView::isCorrect)
+                .extracting(ResultQueryService.OptionDetailedResponseView::code).containsExactly("B");
+    }
+
     private List<String> opcionesCorrectas(DetalleEscenario d) {
         return service.getDetailedAttemptResult(7L).subtests().getFirst().items().getFirst().options().stream()
                 .filter(ResultQueryService.OptionDetailedResponseView::isCorrect)
