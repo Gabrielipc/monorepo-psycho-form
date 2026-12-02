@@ -22,6 +22,23 @@ public interface ScoringStrategy {
         return List.of();
     }
 
+    /**
+     * Si la estrategia califica por aciertos: sus {@link ItemScore#correct()} tienen sentido y el resultado informa
+     * correctas e incorrectas. Una estrategia que solo acumula puntaje (por ejemplo, una matriz de intereses) devuelve
+     * false y esas metricas no se informan.
+     */
+    default boolean reportsCorrectness() {
+        return true;
+    }
+
+    /**
+     * Si una respuesta puede marcarse para revision manual. Si devuelve false, la estrategia ignora esa marca y el
+     * endpoint de revision manual la rechaza.
+     */
+    default boolean supportsManualReview() {
+        return true;
+    }
+
     /** Calculo puro: no accede a BD ni a seguridad; solo lee el contexto y devuelve el resultado. */
     ScoringOutcome score(ScoringContext context);
 }

@@ -18,6 +18,14 @@ export interface ValidateDocumentStrategy {
   implemented: boolean;
 }
 
+/** Estrategias que califican sin clave de respuesta (p. ej. matriz opción–escala). */
+export const KEYLESS_STRATEGY_TYPES: ReadonlySet<string> = new Set(["MATRIZ_DIMENSIONAL"]);
+
+/** true si la estrategia usa claves de respuesta; sin estrategia (o desconocida) se asume que sí. */
+export function strategyUsesAnswerKeys(strategyType?: string | null): boolean {
+  return strategyType == null || !KEYLESS_STRATEGY_TYPES.has(strategyType);
+}
+
 export interface ValidateDocumentOptions {
   hasUnsavedChanges?: boolean;
   hasActiveScoringRules?: boolean;
@@ -426,9 +434,13 @@ export function validateVersionDocument(
       // el problema específico del tipo (opción correcta o valor esperado).
       const missingKeyReported =
         options?.strategy?.strategyType === "CLAVE_SIMPLE" && activeKey === null;
+      // Estrategias sin clave (MATRIZ_DIMENSIONAL): no se exige opción correcta si no hay clave activa.
+      // Una clave activa inválida (ck_clave_tipo) se sigue reportando.
+      const keyNotRequired =
+        !strategyUsesAnswerKeys(options?.strategy?.strategyType) && activeKey === null;
 
       if (SINGLE_KEY_OPTION_RESPONSE_TYPES.has(item.responseType) && !activeKey?.requiresManualReview) {
-        if (!hasValidCorrectOption && !missingKeyReported) {
+        if (!hasValidCorrectOption && !missingKeyReported && !keyNotRequired) {
           pushProblem(problems, {
             severity: "error",
             code: "MISSING_CORRECT_OPTION",

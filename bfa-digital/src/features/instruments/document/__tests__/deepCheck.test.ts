@@ -328,12 +328,7 @@ describe("deepCheckVersionDocument", () => {
       hasPendingUploads: false,
       reconciliationPending: false,
       pendingScaleCopySubtestDraftIds: [],
-      strategy: {
-        code: "MATRIZ",
-        name: "Matriz Dimensional",
-        strategyType: "MATRIZ_DIMENSIONAL",
-        implemented: true,
-      },
+      strategy: CLAVE_SIMPLE_STRATEGY,
       scoringRulesBySubtestId: { 20: [ACTIVE_RULE, MATRIX_RULE] },
       deps: {
         fetchDimensions: vi.fn().mockResolvedValue([DIMENSION_1]),
@@ -535,6 +530,138 @@ describe("deepCheckVersionDocument", () => {
 
     expect(report.passed).toBe(true);
     expect(report.errors).toEqual([]);
+  });
+
+  describe("MATRIZ_DIMENSIONAL (estrategia sin clave)", () => {
+    const MATRIZ_STRATEGY = {
+      code: "MATRIZ_DIMENSIONAL",
+      name: "Matriz dimensional",
+      strategyType: "MATRIZ_DIMENSIONAL",
+      implemented: true,
+    };
+
+    /** Ítem OPCION_UNICA sin clave con opciones A, B y NIN (esta última sin fila en la matriz). */
+    function keylessDocument() {
+      const doc = createCleanDocument();
+      const item = doc.subtests[0]!.items[0]!;
+      item.answerKey = null;
+      item.options.push({
+        id: 42,
+        draftId: "opt-42",
+        sourceId: null,
+        status: "EXISTING",
+        code: "NIN",
+        text: "Ninguna",
+        order: 3,
+        ordinalValue: null,
+        images: [],
+      });
+      return doc;
+    }
+
+    const run = (
+      doc = keylessDocument(),
+      rows: OptionScore[] = [
+        { id: 1, ruleId: 81, optionId: 40, dimensionId: 501, score: 1, weight: 1, active: true },
+        { id: 2, ruleId: 81, optionId: 41, dimensionId: 501, score: 1, weight: 1, active: true },
+      ],
+      rules: ScoringRule[] = [MATRIX_RULE],
+      strategy: typeof MATRIZ_STRATEGY | typeof CLAVE_SIMPLE_STRATEGY = MATRIZ_STRATEGY,
+    ) =>
+      deepCheckVersionDocument({
+        document: doc,
+        hasUnsavedChanges: false,
+        hasPendingUploads: false,
+        reconciliationPending: false,
+        pendingScaleCopySubtestDraftIds: [],
+        strategy,
+        scoringRulesBySubtestId: { 20: rules },
+        deps: {
+          fetchDimensions: vi.fn().mockResolvedValue([DIMENSION_1]),
+          fetchOptionScores: vi.fn().mockResolvedValue(rows),
+        },
+      });
+
+    it("pasa sin clave de respuesta y con una opción sin fila (cero implícito)", async () => {
+      const report = await run();
+
+      expect(report.errors).toEqual([]);
+      expect(report.passed).toBe(true);
+      const okMessages = report.okItems.map((i) => i.message);
+      expect(okMessages).toContain(
+        "La estrategia «Matriz dimensional» no usa claves de respuesta; se califica con la matriz opción–escala.",
+      );
+      expect(okMessages.some((m) => m.includes("las opciones sin fila suman 0"))).toBe(true);
+      expect(okMessages.some((m) => m.includes("Todos los ítems tienen clave"))).toBe(false);
+    });
+
+    it("OPCION_MULTIPLE sin clave no es error con la estrategia sin clave", async () => {
+      const doc = keylessDocument();
+      doc.subtests[0]!.items[0]!.responseType = "OPCION_MULTIPLE";
+      const report = await run(doc);
+      expect(report.errors.filter((e) => e.category === "claves")).toEqual([]);
+    });
+
+    it("TEXTO_ABIERTO sin clave sigue siendo error de claves", async () => {
+      const doc = keylessDocument();
+      doc.subtests[0]!.items[0]!.responseType = "TEXTO_ABIERTO";
+      const report = await run(doc);
+      expect(report.errors.some((e) => e.category === "claves" && e.message.includes("texto abierto"))).toBe(true);
+    });
+
+    it("falla si un ítem de opciones no tiene ninguna opción con fila utilizable", async () => {
+      const report = await run(undefined, [
+        // Filas de la regla solo hacia una escala inactiva/inexistente: ninguna es utilizable.
+        { id: 1, ruleId: 81, optionId: 40, dimensionId: 999, score: 1, weight: 1, active: true },
+        { id: 2, ruleId: 81, optionId: 41, dimensionId: 501, score: 1, weight: 1, active: false },
+      ]);
+
+      expect(report.passed).toBe(false);
+      const matrixErrors = report.errors.filter((e) => e.category === "escalas");
+      expect(matrixErrors).toHaveLength(1);
+      expect(matrixErrors[0]!.message).toBe(
+        "El ítem «IT-1» (Memoria Visual) no tiene ninguna opción activa con fila utilizable en la matriz opción–escala.",
+      );
+    });
+
+    it("falla si un ítem queda fuera de la regla OPCION_DIMENSION aplicable (regla de otro ítem)", async () => {
+      const report = await run(undefined, undefined, [{ ...MATRIX_RULE, itemId: 999 }]);
+      expect(report.passed).toBe(false);
+      expect(
+        report.errors.some((e) => e.category === "escalas" && e.message.includes("ninguna opción activa con fila utilizable")),
+      ).toBe(true);
+    });
+
+    it("falla si no hay ninguna regla OPCION_DIMENSION elegible", async () => {
+      const report = await run(undefined, [], [ACTIVE_RULE]);
+
+      expect(report.passed).toBe(false);
+      expect(
+        report.errors.some((e) => e.category === "escalas" && e.message.includes("requiere una matriz opción–escala")),
+      ).toBe(true);
+
+      // Una regla OPCION_DIMENSION retirada/inactiva tampoco cuenta.
+      const inactive = await run(undefined, [], [ACTIVE_RULE, { ...MATRIX_RULE, active: false }]);
+      expect(inactive.errors.some((e) => e.message.includes("requiere una matriz opción–escala"))).toBe(true);
+    });
+
+    it("CLAVE_SIMPLE conserva la exigencia de clave y de fila por opción", async () => {
+      // Sin clave: sigue fallando (MISSING_ANSWER_KEY / opción correcta).
+      const noKey = await run(undefined, undefined, [ACTIVE_RULE, MATRIX_RULE], CLAVE_SIMPLE_STRATEGY);
+      expect(noKey.passed).toBe(false);
+      expect(noKey.errors.some((e) => e.category === "claves")).toBe(true);
+
+      // Con clave: la opción sin fila (NIN) sigue siendo error de matriz y no aparece el mensaje de estrategia sin clave.
+      const doc = keylessDocument();
+      doc.subtests[0]!.items[0]!.answerKey = createCleanDocument().subtests[0]!.items[0]!.answerKey;
+      const withKey = await run(doc, undefined, [ACTIVE_RULE, MATRIX_RULE], CLAVE_SIMPLE_STRATEGY);
+      expect(withKey.errors.some((e) => e.category === "escalas" && e.message.includes("NIN"))).toBe(true);
+      expect(withKey.okItems.some((i) => i.message.includes("no usa claves"))).toBe(false);
+
+      // Con CLAVE_SIMPLE y sin ninguna regla de matriz no se exige matriz.
+      const noMatrix = await run(createCleanDocument(), [], [ACTIVE_RULE], CLAVE_SIMPLE_STRATEGY);
+      expect(noMatrix.errors).toEqual([]);
+    });
   });
 
   it("H2: consulta todas las reglas de matriz (12 reglas) con concurrencia <= 4 y falla si alguna consulta falla", async () => {

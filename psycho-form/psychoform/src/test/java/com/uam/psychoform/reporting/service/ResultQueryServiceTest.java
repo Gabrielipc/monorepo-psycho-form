@@ -235,6 +235,63 @@ class ResultQueryServiceTest {
     }
 
     @Test
+    void detalleConEstrategiaSinAciertosNoInformaCorrectasNiIncorrectasYMuestraElPuntaje() {
+        DetalleEscenario d = detalleEscenario(com.uam.psychoform.instrument.model.TipoRespuesta.OPCION_UNICA);
+        estrategiaDeLaVersion(d, "MATRIZ_DIMENSIONAL");
+        resultadoConConteos(0, 100);
+        d.calificacion.setEsCorrecta(null);
+        d.calificacion.setPuntajeObtenido(BigDecimal.ZERO);
+
+        ResultQueryService.DetailedAttemptResultView view = serviceWithStrategies().getDetailedAttemptResult(7L);
+
+        assertThat(view.correctnessApplies()).isFalse();
+        assertThat(view.correctCount()).isNull();
+        assertThat(view.incorrectCount()).isNull();
+        ResultQueryService.ResponseDetailView response = view.subtests().getFirst().items().getFirst().response();
+        assertThat(response.graded()).isTrue();
+        assertThat(response.scoreObtained()).isEqualByComparingTo("0");
+        assertThat(response.isCorrect()).isNull();
+    }
+
+    @Test
+    void detalleConClaveSimpleSigueInformandoCorrectasEIncorrectas() {
+        DetalleEscenario d = detalleEscenario(com.uam.psychoform.instrument.model.TipoRespuesta.OPCION_UNICA);
+        estrategiaDeLaVersion(d, "CLAVE_SIMPLE");
+        resultadoConConteos(9, 1);
+
+        ResultQueryService.DetailedAttemptResultView view = serviceWithStrategies().getDetailedAttemptResult(7L);
+
+        assertThat(view.correctnessApplies()).isTrue();
+        assertThat(view.correctCount()).isEqualTo(9);
+        assertThat(view.incorrectCount()).isEqualTo(1);
+    }
+
+    private ResultQueryService serviceWithStrategies() {
+        return new ResultQueryService(asignaciones, intentos, resultados, dimensiones, sesionSubtests, items, opciones,
+                claves, baremoResolver, java.time.Clock.systemUTC(), respuestas, opcionesSeleccionadas, calificaciones,
+                imagenesItem, imagenesOpcion, new com.uam.psychoform.scoring.service.ScoringStrategyRegistry(List.of(
+                        new com.uam.psychoform.scoring.service.strategy.ClaveSimpleScoringStrategy(),
+                        new com.uam.psychoform.scoring.service.strategy.MatrizDimensionalScoringStrategy())));
+    }
+
+    private static void estrategiaDeLaVersion(DetalleEscenario d, String code) {
+        com.uam.psychoform.instrument.model.EstrategiaCalificacion estrategia =
+                new com.uam.psychoform.instrument.model.EstrategiaCalificacion();
+        estrategia.setCodigo(code);
+        d.respuesta.getIntento().getAsignacion().getSesionAplicacion().getVersionTest()
+                .setEstrategiaCalificacion(estrategia);
+    }
+
+    private void resultadoConConteos(int correctas, int incorrectas) {
+        Resultado resultado = new Resultado();
+        resultado.setId(8L);
+        resultado.setPuntajeTotalDirecto(BigDecimal.ZERO);
+        resultado.setCantidadCorrectas(correctas);
+        resultado.setCantidadIncorrectas(incorrectas);
+        when(resultados.findByIntentoId(7L)).thenReturn(Optional.of(resultado));
+    }
+
+    @Test
     void detalleNoMarcaIncorrectoUnItemPendienteDeRevisionManualYUsaLaCalificacion() {
         DetalleEscenario d = detalleEscenario(com.uam.psychoform.instrument.model.TipoRespuesta.TEXTO_ABIERTO);
         d.calificacion.setRequiereRevisionManual(true);

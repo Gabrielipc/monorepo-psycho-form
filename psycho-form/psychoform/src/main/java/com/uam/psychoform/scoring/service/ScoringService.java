@@ -74,6 +74,7 @@ public class ScoringService {
         ScoringContext context = loader.load(intento);
         ScoringOutcome outcome = strategy.score(context);
         ScoringOutcomeValidator.validate(outcome, context);
-        return writer.write(intento, version.getEstrategiaCalificacion(), actor, outcome, context);
+        return writer.write(intento, version.getEstrategiaCalificacion(), actor, outcome, context,
+                strategy.reportsCorrectness());
     }
 }

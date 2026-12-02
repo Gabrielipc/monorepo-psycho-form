@@ -27,6 +27,58 @@ describe("AttemptDetailPage", () => {
     expect(screen.getByText("Correcto (2 pts)")).toBeInTheDocument();
   });
 
+  it("CLAVE_SIMPLE (correctnessApplies true o ausente): conserva Correctas e Incorrectas", async () => {
+    setPermissions(["RESULTADO_VER"]);
+    server.use(http.get(`${API}/attempts/42/detailed-result`, () => ok({ ...detailedFixture, correctnessApplies: true })));
+    const view = await renderWithProviders(<AttemptDetailPage attemptId="42" />);
+    const region = await screen.findByRole("region", { name: "Calificación global" });
+    expect(region).toHaveTextContent("Correctas");
+    expect(region).toHaveTextContent("Incorrectas");
+    expect(screen.getByText("Correcto (2 pts)")).toBeInTheDocument();
+    view.unmount();
+
+    // Respuesta antigua sin el campo => se asume true.
+    server.use(http.get(`${API}/attempts/42/detailed-result`, () => ok(detailedFixture)));
+    await renderWithProviders(<AttemptDetailPage attemptId="42" />);
+    expect(await screen.findByRole("region", { name: "Calificación global" })).toHaveTextContent("Incorrectas");
+  });
+
+  it("MATRIZ_DIMENSIONAL (correctnessApplies false): oculta Correctas/Incorrectas y muestra el puntaje por ítem, incluido 0", async () => {
+    setPermissions(["RESULTADO_VER"]);
+    const base = detailedFixture.subtests[0].items[0];
+    const matrix = {
+      ...detailedFixture,
+      correctnessApplies: false,
+      correctCount: null,
+      incorrectCount: null,
+      totalScore: 1,
+      subtests: [
+        {
+          ...detailedFixture.subtests[0],
+          items: [
+            { ...base, response: { ...base.response, graded: true, scoreObtained: 0, isCorrect: null } },
+            { ...base, itemId: 102, code: "IT-02", order: 2, response: { ...base.response, graded: true, scoreObtained: 1, isCorrect: null } },
+            { ...base, itemId: 103, code: "IT-03", order: 3, response: { ...base.response, graded: false, scoreObtained: null, isCorrect: null } },
+          ],
+        },
+      ],
+    };
+    server.use(http.get(`${API}/attempts/42/detailed-result`, () => ok(matrix)));
+    await renderWithProviders(<AttemptDetailPage attemptId="42" />);
+
+    const region = await screen.findByRole("region", { name: "Calificación global" });
+    expect(region).toHaveTextContent("Puntaje directo");
+    expect(region).toHaveTextContent("Pendientes de revisión");
+    expect(region).not.toHaveTextContent("Correctas");
+    expect(region).not.toHaveTextContent("Incorrectas");
+
+    expect(screen.getByText("Puntaje: 0 pts")).toBeInTheDocument();
+    expect(screen.getByText("Puntaje: 1 pts")).toBeInTheDocument();
+    expect(screen.getAllByText("Sin calificar")).toHaveLength(1);
+    expect(screen.queryByText(/^Correcto \(/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Incorrecto \(/)).not.toBeInTheDocument();
+  });
+
   it("intento sin calificación: aviso informativo", async () => {
     setPermissions(["RESULTADO_VER"]);
     server.use(

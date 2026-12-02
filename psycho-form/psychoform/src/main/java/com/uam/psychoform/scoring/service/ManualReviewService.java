@@ -5,6 +5,7 @@ import com.uam.psychoform.assessment.repository.IntentoTestRepository;
 import com.uam.psychoform.assessment.repository.RespuestaItemRepository;
 import com.uam.psychoform.audit.service.AuditLogService;
 import com.uam.psychoform.instrument.model.ClaveRespuesta;
+import com.uam.psychoform.instrument.model.EstrategiaCalificacion;
 import com.uam.psychoform.instrument.repository.ClaveRespuestaLookupRepository;
 import com.uam.psychoform.scoring.model.CalificacionRespuesta;
 import com.uam.psychoform.scoring.model.EstadoRevisionManual;
@@ -22,6 +23,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,11 +45,22 @@ public class ManualReviewService {
     private final CurrentActor currentActor;
     private final AuditLogService audit;
     private final Clock clock;
+    private final ScoringStrategyRegistry strategies;
 
     public ManualReviewService(RevisionManualRespuestaRepository reviews, RespuestaItemRepository answers,
             IntentoTestRepository attempts, ResultadoRepository results, CalificacionRespuestaRepository gradings,
             ClaveRespuestaLookupRepository keys, ResultRecalculator recalculator, UsuarioRepository users,
             CurrentActor currentActor, AuditLogService audit, Clock clock) {
+        this(reviews, answers, attempts, results, gradings, keys, recalculator, users, currentActor, audit, clock,
+                null);
+    }
+
+    @Autowired
+    public ManualReviewService(RevisionManualRespuestaRepository reviews, RespuestaItemRepository answers,
+            IntentoTestRepository attempts, ResultadoRepository results, CalificacionRespuestaRepository gradings,
+            ClaveRespuestaLookupRepository keys, ResultRecalculator recalculator, UsuarioRepository users,
+            CurrentActor currentActor, AuditLogService audit, Clock clock, ScoringStrategyRegistry strategies) {
+        this.strategies = strategies;
         this.reviews = reviews;
         this.answers = answers;
         this.attempts = attempts;
@@ -77,6 +90,7 @@ public class ManualReviewService {
     public PendingReviewView createPendingForAnswer(Long answerId) {
         RespuestaItem answer = answers.findById(answerId)
                 .orElseThrow(() -> new EntityNotFoundException("Respuesta no encontrada: " + answerId));
+        requireManualReviewSupport(answer);
         lockAttempt(answer.getIntento().getId());
         RevisionManualRespuesta existing = reviews.findByRespuestaId(answerId).orElse(null);
         if (existing != null) {
@@ -132,6 +146,27 @@ public class ManualReviewService {
                 String.valueOf(reviewId), null,
                 "{\"score\":" + command.score() + ",\"approved\":" + command.approved() + "}", null, null));
         return toView(review);
+    }
+
+    /**
+     * Rechaza (409) marcar para revision una respuesta cuya estrategia no la admite: la revision quedaria pendiente
+     * para siempre y el resultado la ignoraria.
+     */
+    private void requireManualReviewSupport(RespuestaItem answer) {
+        if (strategies == null) {
+            return;
+        }
+        EstrategiaCalificacion estrategia = answer.getIntento().getAsignacion().getSesionAplicacion().getVersionTest()
+                .getEstrategiaCalificacion();
+        if (estrategia == null) {
+            return;
+        }
+        strategies.find(estrategia.getCodigo())
+                .filter(strategy -> !strategy.supportsManualReview())
+                .ifPresent(strategy -> {
+                    throw new IllegalStateException("La estrategia de calificacion " + estrategia.getCodigo()
+                            + " no admite revision manual de respuestas");
+                });
     }
 
     private void lockAttempt(Long attemptId) {

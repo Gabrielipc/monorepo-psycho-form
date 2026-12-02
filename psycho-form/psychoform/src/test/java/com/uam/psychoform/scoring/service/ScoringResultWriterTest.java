@@ -119,4 +119,21 @@ class ScoringResultWriterTest {
         assertThat(row.getValue().getCategoria()).isEqualTo("MEDIO");
         assertThat(Set.of(row.getValue().getRangoBaremo().getId())).containsExactly(71L);
     }
+
+    @Test
+    void sinAciertosLasCorrectasEIncorrectasQuedanEnCeroYLaClaveSimpleNoCambia() {
+        baremoConRangoDeUnoADos();
+        ScoringOutcome sinAcierto = new ScoringOutcome(BigDecimal.ONE,
+                List.of(new ItemScore(31L, 10L, null, null, BigDecimal.ONE, null, false, 5L, null)),
+                List.of(new DimensionScore(5L, BigDecimal.ONE, null, null)));
+
+        Resultado matriz = writer.write(new IntentoTest(), null, null, sinAcierto, context(), false);
+        Resultado clave = writer.write(new IntentoTest(), null, null, sinAcierto, context());
+
+        assertThat(matriz.getCantidadItems()).isEqualTo(1);
+        assertThat(matriz.getCantidadCorrectas()).isZero();
+        assertThat(matriz.getCantidadIncorrectas()).isZero();
+        assertThat(clave.getCantidadCorrectas()).isZero();
+        assertThat(clave.getCantidadIncorrectas()).isEqualTo(1);
+    }
 }

@@ -30,6 +30,8 @@ import com.uam.psychoform.scoring.service.AppliedNorm;
 import com.uam.psychoform.scoring.service.BaremoResolver;
 import com.uam.psychoform.scoring.service.ClaveCorrectnessEvaluator;
 import com.uam.psychoform.scoring.service.NormativeProfiles;
+import com.uam.psychoform.scoring.service.ScoringStrategyRegistry;
+import com.uam.psychoform.scoring.service.strategy.ScoringStrategy;
 import com.uam.psychoform.scoring.repository.CalificacionRespuestaRepository;
 import com.uam.psychoform.security.SecurityPermissions;
 import com.uam.psychoform.security.model.EstadoGeneral;
@@ -69,6 +71,7 @@ public class ResultQueryService {
     private final CalificacionRespuestaRepository calificaciones;
     private final ImagenItemRepository imagenesItem;
     private final ImagenOpcionRepository imagenesOpcion;
+    private final ScoringStrategyRegistry strategies;
 
     public ResultQueryService(AsignacionTestRepository asignaciones, IntentoTestRepository intentos,
             ResultadoRepository resultados, ResultadoDimensionRepository dimensiones,
@@ -78,6 +81,20 @@ public class ResultQueryService {
             RespuestaItemRepository respuestas, OpcionSeleccionadaRespuestaRepository opcionesSeleccionadas,
             CalificacionRespuestaRepository calificaciones, ImagenItemRepository imagenesItem,
             ImagenOpcionRepository imagenesOpcion) {
+        this(asignaciones, intentos, resultados, dimensiones, sesionSubtests, items, opciones, claves, baremoResolver,
+                clock, respuestas, opcionesSeleccionadas, calificaciones, imagenesItem, imagenesOpcion, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ResultQueryService(AsignacionTestRepository asignaciones, IntentoTestRepository intentos,
+            ResultadoRepository resultados, ResultadoDimensionRepository dimensiones,
+            SesionSubtestRepository sesionSubtests, ItemLookupRepository items,
+            OpcionItemLookupRepository opciones, ClaveRespuestaLookupRepository claves,
+            BaremoResolver baremoResolver, Clock clock,
+            RespuestaItemRepository respuestas, OpcionSeleccionadaRespuestaRepository opcionesSeleccionadas,
+            CalificacionRespuestaRepository calificaciones, ImagenItemRepository imagenesItem,
+            ImagenOpcionRepository imagenesOpcion, ScoringStrategyRegistry strategies) {
+        this.strategies = strategies;
         this.asignaciones = asignaciones;
         this.intentos = intentos;
         this.resultados = resultados;
@@ -139,8 +156,12 @@ public class ResultQueryService {
         Long resultId = resultadoOpt.map(Resultado::getId).orElse(null);
         BigDecimal totalScore = resultadoOpt.map(Resultado::getPuntajeTotalDirecto).orElse(null);
         LocalDateTime scoredAt = resultadoOpt.map(Resultado::getCalculadoEn).orElse(null);
-        Integer correctCount = resultadoOpt.map(Resultado::getCantidadCorrectas).orElse(null);
-        Integer incorrectCount = resultadoOpt.map(Resultado::getCantidadIncorrectas).orElse(null);
+        // Correctas e incorrectas solo se informan si la estrategia del intento califica por aciertos.
+        boolean correctnessApplies = correctnessApplies(version.getEstrategiaCalificacion());
+        Integer correctCount = correctnessApplies
+                ? resultadoOpt.map(Resultado::getCantidadCorrectas).orElse(null) : null;
+        Integer incorrectCount = correctnessApplies
+                ? resultadoOpt.map(Resultado::getCantidadIncorrectas).orElse(null) : null;
         Integer pendingReviewCount = resultadoOpt.map(Resultado::getCantidadPendientesRevision).orElse(null);
         Boolean requiresManualReview = resultadoOpt.map(Resultado::getRequiereRevisionManual).orElse(null);
 
@@ -319,6 +340,7 @@ public class ResultQueryService {
                 scoredAt,
                 correctCount,
                 incorrectCount,
+                correctnessApplies,
                 pendingReviewCount,
                 requiresManualReview,
                 totalInterpretation,
@@ -326,6 +348,14 @@ public class ResultQueryService {
                 subtestViews,
                 DISCLAIMER
         );
+    }
+
+    /** Estrategia sin implementacion o desconocida: se conserva el comportamiento con aciertos. */
+    private boolean correctnessApplies(com.uam.psychoform.instrument.model.EstrategiaCalificacion estrategia) {
+        if (strategies == null || estrategia == null) {
+            return true;
+        }
+        return strategies.find(estrategia.getCodigo()).map(ScoringStrategy::reportsCorrectness).orElse(true);
     }
 
     private TotalResultInterpretationView totalInterpretation(Long versionId, IntentoTest intento,
@@ -435,6 +465,7 @@ public class ResultQueryService {
             LocalDateTime scoredAt,
             Integer correctCount,
             Integer incorrectCount,
+            boolean correctnessApplies,
             Integer pendingReviewCount,
             Boolean requiresManualReview,
             TotalResultInterpretationView totalInterpretation,
