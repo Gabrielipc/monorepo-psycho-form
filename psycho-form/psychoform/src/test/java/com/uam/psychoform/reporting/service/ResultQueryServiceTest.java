@@ -254,6 +254,21 @@ class ResultQueryServiceTest {
     }
 
     @Test
+    void detalleNoMuestraRevisionManualHeredadaSiLaEstrategiaNoLaAdmite() {
+        DetalleEscenario d = detalleEscenario(com.uam.psychoform.instrument.model.TipoRespuesta.OPCION_UNICA);
+        estrategiaDeLaVersion(d, "MATRIZ_DIMENSIONAL");
+        d.respuesta.setRequiereRevisionManual(true);
+        when(calificaciones.findByResultadoId(8L)).thenReturn(List.of());
+
+        assertThat(serviceWithStrategies().getDetailedAttemptResult(7L).subtests().getFirst().items().getFirst()
+                .response().requiresManualReview()).isFalse();
+
+        estrategiaDeLaVersion(d, "CLAVE_SIMPLE");
+        assertThat(serviceWithStrategies().getDetailedAttemptResult(7L).subtests().getFirst().items().getFirst()
+                .response().requiresManualReview()).isTrue();
+    }
+
+    @Test
     void detalleConClaveSimpleSigueInformandoCorrectasEIncorrectas() {
         DetalleEscenario d = detalleEscenario(com.uam.psychoform.instrument.model.TipoRespuesta.OPCION_UNICA);
         estrategiaDeLaVersion(d, "CLAVE_SIMPLE");
@@ -347,6 +362,22 @@ class ResultQueryServiceTest {
         d.clave.setOpcionCorrecta(d.opciones.get(1));
 
         assertThat(opcionesCorrectas(d)).containsExactly("B");
+    }
+
+    @Test
+    void detalleSinAciertosNoMarcaOpcionesCorrectasAunqueHayaUnaClaveGuardada() {
+        DetalleEscenario d = detalleEscenario(com.uam.psychoform.instrument.model.TipoRespuesta.OPCION_UNICA);
+        d.opciones.addAll(List.of(opcion(1L, "A", d.item), opcion(2L, "B", d.item)));
+        d.clave.setOpcionCorrecta(d.opciones.get(1));
+        estrategiaDeLaVersion(d, "MATRIZ_DIMENSIONAL");
+
+        assertThat(serviceWithStrategies().getDetailedAttemptResult(7L).subtests().getFirst().items().getFirst()
+                .options()).noneMatch(ResultQueryService.OptionDetailedResponseView::isCorrect);
+
+        estrategiaDeLaVersion(d, "CLAVE_SIMPLE");
+        assertThat(serviceWithStrategies().getDetailedAttemptResult(7L).subtests().getFirst().items().getFirst()
+                .options()).filteredOn(ResultQueryService.OptionDetailedResponseView::isCorrect)
+                .extracting(ResultQueryService.OptionDetailedResponseView::code).containsExactly("B");
     }
 
     private List<String> opcionesCorrectas(DetalleEscenario d) {

@@ -8,6 +8,7 @@ import com.uam.psychoform.reporting.dto.AttemptSummaryDto.SessionSummary;
 import com.uam.psychoform.reporting.dto.AttemptSummaryDto.VersionSummary;
 import com.uam.psychoform.scoring.model.EstadoRevisionManual;
 import com.uam.psychoform.scoring.repository.RevisionManualRespuestaRepository;
+import com.uam.psychoform.scoring.service.ScoringStrategyRegistry;
 import com.uam.psychoform.security.SecurityPermissions;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
@@ -22,7 +23,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -37,10 +40,13 @@ public class AttemptQueryService {
 
     private final EntityManager em;
     private final RevisionManualRespuestaRepository manualReviews;
+    private final ScoringStrategyRegistry strategies;
 
-    public AttemptQueryService(EntityManager em, RevisionManualRespuestaRepository manualReviews) {
+    public AttemptQueryService(EntityManager em, RevisionManualRespuestaRepository manualReviews,
+            ScoringStrategyRegistry strategies) {
         this.em = em;
         this.manualReviews = manualReviews;
+        this.strategies = strategies;
     }
 
     /**
@@ -127,13 +133,38 @@ public class AttemptQueryService {
         List<Long> attemptIds = rows.stream()
                 .map(row -> row.get("attemptId", Long.class))
                 .toList();
+        Set<Long> withoutManualReview = attemptsWithoutManualReview(rows);
         Map<Long, Integer> counts = new HashMap<>();
         for (Object[] entry : manualReviews.countUnreviewedByIntentoIds(attemptIds, EstadoRevisionManual.REVISADO)) {
             Long attemptId = ((Number) entry[0]).longValue();
+            if (withoutManualReview.contains(attemptId)) {
+                // Revisiones heredadas de una estrategia que no admite revision manual: no se pueden resolver.
+                continue;
+            }
             int count = ((Number) entry[1]).intValue();
             counts.put(attemptId, count);
         }
         return counts;
+    }
+
+    /** Intentos de la pagina cuya version usa una estrategia que no admite revision manual. */
+    private Set<Long> attemptsWithoutManualReview(List<Tuple> rows) {
+        Set<Long> versionIds = rows.stream().map(row -> row.get("versionId", Long.class))
+                .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
+        if (versionIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> versionsWithout = em.createQuery("select v.id, v.estrategiaCalificacion.codigo from VersionTest v "
+                + "where v.id in :ids", Object[].class)
+                .setParameter("ids", versionIds)
+                .getResultList().stream()
+                .filter(row -> row[1] != null && strategies.find((String) row[1])
+                        .map(strategy -> !strategy.supportsManualReview()).orElse(false))
+                .map(row -> (Long) row[0])
+                .collect(Collectors.toSet());
+        return rows.stream().filter(row -> versionsWithout.contains(row.get("versionId", Long.class)))
+                .map(row -> row.get("attemptId", Long.class))
+                .collect(Collectors.toSet());
     }
 
     private static AttemptSummaryDto toDto(Tuple row, Map<Long, Integer> pendingByAttempt) {

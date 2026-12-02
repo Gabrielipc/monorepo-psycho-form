@@ -14,6 +14,7 @@ import com.uam.psychoform.scoring.model.RevisionManualRespuesta;
 import com.uam.psychoform.scoring.repository.CalificacionRespuestaRepository;
 import com.uam.psychoform.scoring.repository.ResultadoRepository;
 import com.uam.psychoform.scoring.repository.RevisionManualRespuestaRepository;
+import com.uam.psychoform.scoring.service.strategy.ScoringStrategy;
 import com.uam.psychoform.security.CurrentActor;
 import com.uam.psychoform.security.SecurityPermissions;
 import com.uam.psychoform.security.model.Usuario;
@@ -80,7 +81,9 @@ public class ManualReviewService {
      */
     @PreAuthorize(SecurityPermissions.CALIFICACION_EJECUTAR + " or " + SecurityPermissions.RESULTADO_VER)
     public List<PendingReviewView> pending() {
+        // Las revisiones heredadas de una estrategia que no admite revision manual no se pueden resolver: no se listan.
         return reviews.findPendingWithAnswerContext(INBOX_STATES).stream()
+                .filter(review -> supportsManualReview(review.getRespuesta()))
                 .map(this::toView)
                 .toList();
     }
@@ -114,6 +117,8 @@ public class ManualReviewService {
         RevisionManualRespuesta review = reviews.findById(reviewId)
                 .orElseThrow(() -> new EntityNotFoundException("Revision no encontrada: " + reviewId));
         RespuestaItem answer = review.getRespuesta();
+        // Una revision creada antes de rechazar estas estrategias no debe aplicarse: el recalculo ignoraria el puntaje.
+        requireManualReviewSupport(answer);
         Long attemptId = answer.getIntento().getId();
         // Serializa por intento: cada resolucion recalcula el total completo. El bloqueo dura toda la transaccion.
         lockAttempt(attemptId);
@@ -153,20 +158,28 @@ public class ManualReviewService {
      * para siempre y el resultado la ignoraria.
      */
     private void requireManualReviewSupport(RespuestaItem answer) {
-        if (strategies == null) {
-            return;
+        if (!supportsManualReview(answer)) {
+            throw new IllegalStateException("La estrategia de calificacion " + strategyOf(answer).getCodigo()
+                    + " no admite revision manual de respuestas");
         }
-        EstrategiaCalificacion estrategia = answer.getIntento().getAsignacion().getSesionAplicacion().getVersionTest()
-                .getEstrategiaCalificacion();
+    }
+
+    /** Sin registro, sin estrategia o con una estrategia desconocida se conserva el flujo actual. */
+    private boolean supportsManualReview(RespuestaItem answer) {
+        EstrategiaCalificacion estrategia = strategies == null ? null : strategyOf(answer);
         if (estrategia == null) {
-            return;
+            return true;
         }
-        strategies.find(estrategia.getCodigo())
-                .filter(strategy -> !strategy.supportsManualReview())
-                .ifPresent(strategy -> {
-                    throw new IllegalStateException("La estrategia de calificacion " + estrategia.getCodigo()
-                            + " no admite revision manual de respuestas");
-                });
+        return strategies.find(estrategia.getCodigo()).map(ScoringStrategy::supportsManualReview).orElse(true);
+    }
+
+    private static EstrategiaCalificacion strategyOf(RespuestaItem answer) {
+        if (answer == null || answer.getIntento() == null || answer.getIntento().getAsignacion() == null
+                || answer.getIntento().getAsignacion().getSesionAplicacion() == null
+                || answer.getIntento().getAsignacion().getSesionAplicacion().getVersionTest() == null) {
+            return null;
+        }
+        return answer.getIntento().getAsignacion().getSesionAplicacion().getVersionTest().getEstrategiaCalificacion();
     }
 
     private void lockAttempt(Long attemptId) {
