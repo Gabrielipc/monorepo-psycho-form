@@ -79,6 +79,12 @@ public final class ScoringContextBuilder {
         return this;
     }
 
+    public ScoringContextBuilder inactiveSubtest(long id, String code) {
+        subtests.add(new ScoringConfiguration.SubtestInfo(id, code, "Subtest " + code, subtests.size() + 1, null,
+                false));
+        return this;
+    }
+
     public ScoringContextBuilder item(long id, long subtestId, String code, TipoRespuesta type) {
         int order = (int) items.values().stream().filter(item -> item.subtestId == subtestId).count() + 1;
         items.put(id, new ItemDraft(id, subtestId, code, type, order));
