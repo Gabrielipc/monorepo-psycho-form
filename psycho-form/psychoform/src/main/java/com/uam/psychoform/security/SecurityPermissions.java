@@ -11,8 +11,11 @@ public final class SecurityPermissions {
     public static final String CATALOGO_SEXO_ELIMINAR = "hasAuthority('PERM_CATALOGO_SEXO_ELIMINAR')";
 
     public static final String CARRERA_CREAR = "hasAuthority('PERM_CARRERA_CREAR')";
+    public static final String CARRERA_MODIFICAR = "hasAuthority('PERM_CARRERA_MODIFICAR')";
     public static final String COHORTE_CREAR = "hasAuthority('PERM_COHORTE_CREAR')";
+    public static final String COHORTE_MODIFICAR = "hasAuthority('PERM_COHORTE_MODIFICAR')";
     public static final String GRUPO_ACADEMICO_CREAR = "hasAuthority('PERM_GRUPO_ACADEMICO_CREAR')";
+    public static final String GRUPO_ACADEMICO_MODIFICAR = "hasAuthority('PERM_GRUPO_ACADEMICO_MODIFICAR')";
 
     public static final String PARTICIPANTE_LEER = "hasAuthority('PERM_PARTICIPANTE_LEER')";
     public static final String PARTICIPANTE_CREAR = "hasAuthority('PERM_PARTICIPANTE_CREAR')";

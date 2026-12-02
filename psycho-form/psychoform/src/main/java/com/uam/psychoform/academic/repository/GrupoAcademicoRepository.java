@@ -8,6 +8,10 @@ import org.springframework.data.repository.query.Param;
 
 public interface GrupoAcademicoRepository extends CatalogoRepository<GrupoAcademico, Short> {
 
+    boolean existsByCarreraIdAndCodigoGrupoAndIdNot(Short carreraId, String codigoGrupo, Short id);
+
+    boolean existsByCarreraIsNullAndCodigoGrupoAndIdNot(String codigoGrupo, Short id);
+
     @Override
     @Query("""
             select catalogo

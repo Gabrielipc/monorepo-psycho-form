@@ -8,6 +8,9 @@ import org.springframework.data.repository.query.Param;
 
 public interface CatalogoSexoRepository extends CatalogoRepository<CatalogoSexo, Short> {
 
+    boolean existsByCodigoAndIdNot(String codigo, Short id);
+
+
     @Override
     @Query("""
             select catalogo

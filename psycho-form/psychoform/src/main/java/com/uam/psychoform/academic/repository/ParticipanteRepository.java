@@ -14,6 +14,8 @@ public interface ParticipanteRepository
 
     boolean existsByCodigoParticipante(String codigoParticipante);
 
+    boolean existsByGrupoAcademicoId(Short grupoAcademicoId);
+
     List<Participante> findAllByEstado(EstadoGeneral estado);
 
     @Query("""

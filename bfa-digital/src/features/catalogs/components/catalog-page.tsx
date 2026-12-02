@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { CatalogType } from "../../../api/schemas/academic";
+import { AcademicGroupInputSchema, type AcademicGroup, type CatalogType, type Cohort } from "../../../api/schemas/academic";
 import { Button } from "../../../app/components/ui/button";
 import { useConfirm } from "../../../app/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn } from "../../../app/components/ui/data-table";
@@ -13,26 +13,62 @@ import { PageHeader } from "../../../app/components/ui/page-header";
 import { useStaffAuth } from "../../../store/staffAuth";
 import type { CatalogDefinition, CatalogFormValues } from "../definitions";
 import { errorMessage, isForbidden } from "../error-message";
-import { useCreateCatalogItem, useDeleteCatalogItem } from "../mutations";
+import { useCreateCatalogItem, useDeleteCatalogItem, useUpdateCatalogItem } from "../mutations";
 import { CATALOG_PERMISSIONS } from "../permissions";
 import { catalogListQuery, type CatalogItemByType } from "../queries";
 import { useCatalog } from "../use-catalog";
 import { CatalogFormDialog } from "./catalog-form-dialog";
 import { GeneralStatusBadge } from "./general-status-badge";
 
-/** Pantalla genérica de catálogo: lista, alta (RHF + zod) e inactivación con confirmación. */
+function toCatalogFormValues<T extends CatalogType>(type: T, item: CatalogItemByType[T]): CatalogFormValues {
+  switch (type) {
+    case "sexos":
+    case "carreras":
+      return { code: item.code, name: item.name };
+    case "cohortes": {
+      const cohort = item as Cohort;
+      return { code: cohort.code, name: cohort.name, year: cohort.year, period: cohort.period ?? "" };
+    }
+    case "grupos-academicos": {
+      const group = item as AcademicGroup;
+      return { code: group.code, name: group.storedName ?? "", careerId: group.careerId };
+    }
+  }
+}
+
+/**
+ * Un grupo existente sin carrera (el backend lo admite) puede editarse conservándola vacía: se relaja la
+ * exigencia de carrera que el formulario aplica al crear.
+ */
+function formDefinitionFor<T extends CatalogType>(
+  definition: CatalogDefinition<T>,
+  editingItem: CatalogItemByType[T] | null,
+): CatalogDefinition<T> {
+  if (definition.type !== "grupos-academicos" || !editingItem) return definition;
+  if ((editingItem as AcademicGroup).careerId !== undefined) return definition;
+  return {
+    ...definition,
+    schema: AcademicGroupInputSchema,
+    fields: definition.fields.map((field) => (field.kind === "career" ? { ...field, required: false } : field)),
+  };
+}
+
+/** Pantalla genérica de catálogo: lista, alta, edición (RHF + zod) e inactivación con confirmación. */
 export function CatalogPage<T extends CatalogType>({ definition }: { definition: CatalogDefinition<T> }) {
   const { type } = definition;
   const confirm = useConfirm();
   const canCreate = useStaffAuth((s) => s.hasPermission(CATALOG_PERMISSIONS[type].create));
+  const canUpdate = useStaffAuth((s) => s.hasPermission(CATALOG_PERMISSIONS[type].update));
   const canDelete = useStaffAuth((s) => s.hasPermission(CATALOG_PERMISSIONS[type].delete));
 
   const [search, setSearch] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<CatalogItemByType[T] | null>(null);
 
   const listQuery = useQuery(catalogListQuery(type));
   const careers = useCatalog("carreras", { enabled: definition.needsCareers === true });
   const createItem = useCreateCatalogItem(type);
+  const updateItem = useUpdateCatalogItem(type);
   const deleteItem = useDeleteCatalogItem(type);
 
   const careersById = useMemo(() => new Map(careers.items.map((career) => [career.id, career])), [careers.items]);
@@ -70,29 +106,58 @@ export function CatalogPage<T extends CatalogType>({ definition }: { definition:
     }
   };
 
+  const handleUpdate = async (values: CatalogFormValues) => {
+    if (!editingItem) return;
+    try {
+      await updateItem.mutateAsync({ id: editingItem.id, values });
+      toast.success(`Se actualizó ${definition.singular} correctamente.`);
+    } catch (error) {
+      if (!isForbidden(error)) toast.error(errorMessage(error, `No se pudo actualizar ${definition.singular}.`));
+      throw error;
+    }
+  };
+
   const columns: DataTableColumn<CatalogItemByType[T]>[] = [
     { id: "code", header: "Código", cell: (row) => <span className="font-medium">{row.code}</span> },
     { id: "name", header: "Nombre", cell: (row) => row.name },
     ...definition.columns({ careersById, careersUnavailable: careers.unavailableReason !== null }),
     { id: "status", header: "Estado", cell: (row) => <GeneralStatusBadge status={row.status} /> },
   ];
-  if (canDelete) {
+  if (canUpdate || canDelete) {
     columns.push({
       id: "actions",
       header: <span className="sr-only">Acciones</span>,
-      className: "w-12 text-right",
-      cell: (row) =>
-        row.status === "INACTIVO" ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={`Inactivar ${definition.singular} ${row.code}`}
-            onClick={() => void handleDelete(row)}
-          >
-            <Trash2 className="size-4" aria-hidden="true" />
-          </Button>
-        ),
+      className: canUpdate && canDelete ? "w-24 text-right" : "w-12 text-right",
+      cell: (row) => (
+        <div className="flex items-center justify-end gap-1">
+          {canUpdate && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Editar ${definition.singular} ${row.code}`}
+              title="Editar"
+              onClick={() => {
+                setEditingItem(row);
+                setDialogOpen(true);
+              }}
+            >
+              <Pencil className="size-4" aria-hidden="true" />
+            </Button>
+          )}
+          {canDelete && row.status !== "INACTIVO" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Inactivar ${definition.singular} ${row.code}`}
+              onClick={() => void handleDelete(row)}
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+      ),
     });
   }
 
@@ -107,7 +172,13 @@ export function CatalogPage<T extends CatalogType>({ definition }: { definition:
         renderBreadcrumbLink={renderAppBreadcrumbLink}
         actions={
           canCreate ? (
-            <Button type="button" onClick={() => setDialogOpen(true)}>
+            <Button
+              type="button"
+              onClick={() => {
+                setEditingItem(null);
+                setDialogOpen(true);
+              }}
+            >
               <Plus className="size-4" aria-hidden="true" />
               {definition.newLabel}
             </Button>
@@ -137,7 +208,14 @@ export function CatalogPage<T extends CatalogType>({ definition }: { definition:
                   Limpiar búsqueda
                 </Button>
               ) : canCreate ? (
-                <Button type="button" size="sm" onClick={() => setDialogOpen(true)}>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setEditingItem(null);
+                    setDialogOpen(true);
+                  }}
+                >
                   {definition.newLabel}
                 </Button>
               ) : undefined
@@ -167,13 +245,18 @@ export function CatalogPage<T extends CatalogType>({ definition }: { definition:
         }
       />
 
-      {(canCreate || dialogOpen) && (
+      {(canCreate || canUpdate || dialogOpen) && (
         <CatalogFormDialog
           open={dialogOpen}
-          onOpenChange={setDialogOpen}
-          definition={definition}
+          onOpenChange={(next) => {
+            setDialogOpen(next);
+            if (!next) setEditingItem(null);
+          }}
+          definition={formDefinitionFor(definition, editingItem)}
           careers={definition.needsCareers ? careers : undefined}
-          onSubmit={handleCreate}
+          initialValues={editingItem ? toCatalogFormValues(type, editingItem) : undefined}
+          itemKey={editingItem ? `edit-${editingItem.id}` : "new"}
+          onSubmit={editingItem ? handleUpdate : handleCreate}
         />
       )}
     </div>

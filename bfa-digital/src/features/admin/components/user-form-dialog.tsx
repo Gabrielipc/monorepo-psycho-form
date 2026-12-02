@@ -2,11 +2,14 @@ import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckCircle2, Circle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
+import type { z } from "zod";
 import {
   CreateUserFormSchema,
   PASSWORD_RULES,
+  UpdateUserFormSchema,
   type CreateUserFormValues,
   type Role,
+  type UserPermissionRow,
 } from "../../../api/schemas/admin";
 import { Button } from "../../../app/components/ui/button";
 import {
@@ -33,37 +36,47 @@ const EMPTY_VALUES: CreateUserFormValues = {
   roleId: undefined,
 };
 
+export type EditableUser = Pick<UserPermissionRow, "userId" | "username" | "email" | "fullName">;
+
 interface UserFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Si se pasa, el diálogo abre en modo edición precargado con los datos del usuario. */
+  user?: EditableUser | null;
   roles: readonly Role[];
   canAssignRole: boolean;
   rolesUnavailable?: boolean;
-  /** Debe rechazar si falla la creación para mantener el diálogo abierto. */
+  /** Debe rechazar si falla la creación/edición para mantener el diálogo abierto. */
   onSubmit: (values: CreateUserFormValues) => Promise<void>;
 }
 
 export function UserFormDialog({
   open,
   onOpenChange,
+  user,
   roles,
   canAssignRole,
   rolesUnavailable = false,
   onSubmit,
 }: UserFormDialogProps) {
   const [submitting, setSubmitting] = useState(false);
+  const isEditing = Boolean(user);
 
   return (
     <Dialog open={open} onOpenChange={(next) => (submitting ? undefined : onOpenChange(next))}>
       <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Nuevo usuario</DialogTitle>
+          <DialogTitle>{isEditing ? "Editar usuario" : "Nuevo usuario"}</DialogTitle>
           <DialogDescription>
-            Registra una cuenta de personal con contraseña inicial segura. Los campos con * son obligatorios.
+            {isEditing
+              ? "Actualice los datos de la cuenta. Los campos con * son obligatorios."
+              : "Registra una cuenta de personal con contraseña inicial segura. Los campos con * son obligatorios."}
           </DialogDescription>
         </DialogHeader>
         {open && (
           <UserForm
+            key={user?.userId ?? "new"}
+            user={user ?? null}
             roles={roles}
             canAssignRole={canAssignRole}
             rolesUnavailable={rolesUnavailable}
@@ -88,6 +101,7 @@ export function UserFormDialog({
 }
 
 interface UserFormProps {
+  user: EditableUser | null;
   roles: readonly Role[];
   canAssignRole: boolean;
   rolesUnavailable: boolean;
@@ -105,16 +119,33 @@ function RequiredMark() {
   );
 }
 
-function UserForm({ roles, canAssignRole, rolesUnavailable, submitting, onCancel, onSubmit }: UserFormProps) {
+function toInitialValues(user: EditableUser | null): CreateUserFormValues {
+  if (!user) return EMPTY_VALUES;
+  return {
+    username: user.username,
+    fullName: user.fullName,
+    email: user.email,
+    password: "",
+    confirmPassword: "",
+  };
+}
+
+function UserForm({ user, roles, canAssignRole, rolesUnavailable, submitting, onCancel, onSubmit }: UserFormProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const isEditing = Boolean(user);
+  const schema: z.ZodType<CreateUserFormValues, CreateUserFormValues> = isEditing
+    ? UpdateUserFormSchema
+    : CreateUserFormSchema;
 
   const form = useForm<CreateUserFormValues>({
-    resolver: zodResolver(CreateUserFormSchema),
-    defaultValues: EMPTY_VALUES,
+    resolver: zodResolver(schema),
+    defaultValues: toInitialValues(user),
   });
 
   const passwordValue = useWatch({ control: form.control, name: "password" }) ?? "";
+  const showStrengthRules = !isEditing || passwordValue.length > 0;
+  const confirmRequired = !isEditing || passwordValue.length > 0;
 
   return (
     <Form {...form}>
@@ -177,7 +208,7 @@ function UserForm({ roles, canAssignRole, rolesUnavailable, submitting, onCancel
             )}
           />
 
-          {canAssignRole && (
+          {!isEditing && canAssignRole && (
             <FormField
               control={form.control}
               name="roleId"
@@ -220,8 +251,8 @@ function UserForm({ roles, canAssignRole, rolesUnavailable, submitting, onCancel
             render={({ field }) => (
               <FormItem className="sm:col-span-2">
                 <FormLabel>
-                  Contraseña inicial
-                  <RequiredMark />
+                  {isEditing ? "Nueva contraseña (opcional)" : "Contraseña inicial"}
+                  {!isEditing && <RequiredMark />}
                 </FormLabel>
                 <div className="relative">
                   <FormControl>
@@ -237,7 +268,15 @@ function UserForm({ roles, canAssignRole, rolesUnavailable, submitting, onCancel
                     variant="ghost"
                     size="icon"
                     className="absolute right-1 top-1/2 size-7 -translate-y-1/2"
-                    aria-label={showPassword ? "Ocultar contraseña inicial" : "Mostrar contraseña inicial"}
+                    aria-label={
+                      showPassword
+                        ? isEditing
+                          ? "Ocultar nueva contraseña"
+                          : "Ocultar contraseña inicial"
+                        : isEditing
+                          ? "Mostrar nueva contraseña"
+                          : "Mostrar contraseña inicial"
+                    }
                     aria-pressed={showPassword}
                     onClick={() => setShowPassword((prev) => !prev)}
                   >
@@ -248,35 +287,42 @@ function UserForm({ roles, canAssignRole, rolesUnavailable, submitting, onCancel
                     )}
                   </Button>
                 </div>
+                {isEditing && (
+                  <p className="text-xs text-muted-foreground">
+                    Déjelo vacío para conservar la contraseña actual
+                  </p>
+                )}
                 <FormMessage />
               </FormItem>
             )}
           />
 
-          <div className="rounded-md border border-border bg-muted/40 p-3 sm:col-span-2">
-            <p className="mb-2 text-xs font-medium text-foreground">Requisitos de fortaleza</p>
-            <ul className="grid gap-1.5 sm:grid-cols-2" aria-label="Requisitos de contraseña">
-              {PASSWORD_RULES.map((rule) => {
-                const met = rule.test(passwordValue);
-                return (
-                  <li
-                    key={rule.id}
-                    className={cn(
-                      "flex items-center gap-1.5 text-xs",
-                      met ? "text-status-success-fg" : "text-muted-foreground",
-                    )}
-                  >
-                    {met ? (
-                      <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Circle className="size-3.5 shrink-0" aria-hidden="true" />
-                    )}
-                    <span>{rule.label}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+          {showStrengthRules && (
+            <div className="rounded-md border border-border bg-muted/40 p-3 sm:col-span-2">
+              <p className="mb-2 text-xs font-medium text-foreground">Requisitos de fortaleza</p>
+              <ul className="grid gap-1.5 sm:grid-cols-2" aria-label="Requisitos de contraseña">
+                {PASSWORD_RULES.map((rule) => {
+                  const met = rule.test(passwordValue);
+                  return (
+                    <li
+                      key={rule.id}
+                      className={cn(
+                        "flex items-center gap-1.5 text-xs",
+                        met ? "text-status-success-fg" : "text-muted-foreground",
+                      )}
+                    >
+                      {met ? (
+                        <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Circle className="size-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{rule.label}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
 
           <FormField
             control={form.control}
@@ -284,8 +330,8 @@ function UserForm({ roles, canAssignRole, rolesUnavailable, submitting, onCancel
             render={({ field }) => (
               <FormItem className="sm:col-span-2">
                 <FormLabel>
-                  Confirmar contraseña
-                  <RequiredMark />
+                  {isEditing ? "Confirmar nueva contraseña" : "Confirmar contraseña"}
+                  {confirmRequired && <RequiredMark />}
                 </FormLabel>
                 <div className="relative">
                   <FormControl>
@@ -324,7 +370,7 @@ function UserForm({ roles, canAssignRole, rolesUnavailable, submitting, onCancel
           </Button>
           <Button type="submit" disabled={submitting}>
             {submitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-            Registrar usuario
+            {isEditing ? "Guardar cambios" : "Registrar usuario"}
           </Button>
         </DialogFooter>
       </form>

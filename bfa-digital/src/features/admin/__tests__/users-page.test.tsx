@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useStaffAuth } from "../../../store/staffAuth";
 import { containsText } from "../../../test/collectStrings";
@@ -97,6 +97,7 @@ describe("UsersPage", () => {
 
     expect(await screen.findByText("Administrador Principal")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /nuevo usuario/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /editar usuario/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /gestionar roles/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /desactivar usuario/i })).not.toBeInTheDocument();
     expect(rolesCalled).toBe(false);
@@ -462,6 +463,130 @@ describe("UsersPage", () => {
       await waitFor(() => expect(queryClient.getMutationCache().getAll()).toHaveLength(0));
       expect(containsText(queryClient.getMutationCache().getAll(), PASSWORD)).toBe(false);
       expect(screen.getByRole("dialog")).toBeInTheDocument(); // sigue abierto para corregir
+    });
+  });
+
+  describe("edición de usuario", () => {
+    it("precarga datos, omite contraseña vacía, actualiza la tabla tras invalidación y mantiene diálogo en 409", async () => {
+      let matrix = structuredClone(MATRIX_FIXTURE);
+      let capturedRequest: { method: string; pathname: string; body: Record<string, unknown> } | null = null;
+      let returnConflict = true;
+
+      server.use(
+        http.get(`${API}/users/permission-matrix`, () => ok(matrix)),
+        http.put(`${API}/users/:id`, async ({ params, request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          capturedRequest = { method: request.method, pathname: new URL(request.url).pathname, body };
+          if (returnConflict) {
+            return HttpResponse.json(
+              {
+                success: false,
+                data: null,
+                error: { code: "CONFLICT", message: "El correo electrónico ya está en uso." },
+              },
+              { status: 409 },
+            );
+          }
+          matrix = {
+            ...matrix,
+            users: matrix.users.map((u) =>
+              u.userId === String(params.id)
+                ? {
+                    ...u,
+                    username: String(body.username),
+                    email: String(body.email),
+                    fullName: String(body.fullName),
+                  }
+                : u,
+            ),
+          };
+          return ok({
+            id: String(params.id),
+            username: body.username,
+            email: body.email,
+            fullName: body.fullName,
+            status: "ACTIVO",
+          });
+        }),
+      );
+
+      await renderWithProviders(<UsersPage />);
+      await screen.findByText("Ana García");
+
+      fireEvent.click(screen.getByRole("button", { name: "Editar usuario aplicador1" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByRole("heading", { name: "Editar usuario" })).toBeInTheDocument();
+      expect(within(dialog).getByLabelText(/nombre completo/i)).toHaveValue("Ana García");
+      expect(within(dialog).getByLabelText(/nombre de usuario/i)).toHaveValue("aplicador1");
+      expect(within(dialog).getByLabelText(/correo electrónico/i)).toHaveValue("aplicador1@uam.edu.ni");
+      expect(within(dialog).getByText("Déjelo vacío para conservar la contraseña actual")).toBeInTheDocument();
+      expect(within(dialog).queryByRole("combobox", { name: /rol inicial/i })).not.toBeInTheDocument();
+
+      fireEvent.change(within(dialog).getByLabelText(/nombre completo/i), {
+        target: { value: "Ana García Actualizada" },
+      });
+      fireEvent.change(within(dialog).getByLabelText(/correo electrónico/i), {
+        target: { value: "ana.actualizada@uam.edu.ni" },
+      });
+
+      // Error 409 -> toast con mensaje del backend y diálogo abierto
+      fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }));
+      expect(await screen.findByText("El correo electrónico ya está en uso.")).toBeInTheDocument();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+      // Reintento exitoso sin contraseña
+      returnConflict = false;
+      fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(capturedRequest).toEqual({
+        method: "PUT",
+        pathname: `/users/${OTHER_ID}`,
+        body: {
+          username: "aplicador1",
+          email: "ana.actualizada@uam.edu.ni",
+          fullName: "Ana García Actualizada",
+        },
+      });
+      expect("password" in capturedRequest!.body).toBe(false);
+      expect(await screen.findByText("Ana García Actualizada")).toBeInTheDocument();
+      expect(screen.getByText("ana.actualizada@uam.edu.ni")).toBeInTheDocument();
+      expect(await screen.findByText(/Ana García Actualizada \(@aplicador1\) actualizado\./)).toBeInTheDocument();
+    });
+
+    it("permite cambiar contraseña opcionalmente sin retenerla en MutationCache", async () => {
+      const NEW_PASS = "NuevaClave2026!";
+      let capturedBody: Record<string, unknown> | null = null;
+      server.use(
+        http.put(`${API}/users/:id`, async ({ params, request }) => {
+          capturedBody = (await request.json()) as Record<string, unknown>;
+          return ok({
+            id: String(params.id),
+            username: capturedBody.username,
+            email: capturedBody.email,
+            fullName: capturedBody.fullName,
+            status: "ACTIVO",
+          });
+        }),
+      );
+
+      const { queryClient } = await renderWithProviders(<UsersPage />);
+      await screen.findByText("Ana García");
+
+      fireEvent.click(screen.getByRole("button", { name: "Editar usuario aplicador1" }));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText(/^nueva contraseña \(opcional\)/i), {
+        target: { value: NEW_PASS },
+      });
+      fireEvent.change(within(dialog).getByLabelText(/confirmar nueva contraseña/i), {
+        target: { value: NEW_PASS },
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }));
+
+      await waitFor(() => expect(capturedBody).not.toBeNull());
+      expect(capturedBody).toMatchObject({ password: NEW_PASS });
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(JSON.stringify(queryClient.getMutationCache().getAll())).not.toContain(NEW_PASS);
     });
   });
 });

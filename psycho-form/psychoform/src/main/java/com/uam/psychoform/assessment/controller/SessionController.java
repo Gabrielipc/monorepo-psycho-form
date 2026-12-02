@@ -64,6 +64,14 @@ public class SessionController {
                 request.location()))));
     }
 
+    @PutMapping("/{id}")
+    @PreAuthorize(SecurityPermissions.SESION_CREAR)
+    public ApiResponse<?> update(@PathVariable Long id, @Valid @RequestBody UpdateSessionRequest request) {
+        return ApiResponse.ok(EntityView.of(management.update(id, new SessionManagementService.UpdateSessionCommand(
+                request.code(), request.name(), request.description(), request.scheduledStart(),
+                request.scheduledEnd(), request.location()))));
+    }
+
     @PostMapping("/{id}/activar")
     @PreAuthorize(SecurityPermissions.SESION_APLICAR)
     public ApiResponse<?> activate(@PathVariable Long id) {

@@ -17,6 +17,7 @@ import {
   search,
   setRolePermissions,
   setUserStatus,
+  updateUser,
 } from "./admin";
 import usersFixture from "../schemas/__fixtures__/admin/users.json";
 import permissionMatrixFixture from "../schemas/__fixtures__/admin/permission-matrix.json";
@@ -197,6 +198,61 @@ describe("admin endpoints", () => {
 
     const notifications = await listNotifications();
     expect(notifications[0]?.entityId).toBeNull();
+  });
+
+  it("updateUser envía PUT /users/{id} y omite password si está vacío o ausente", async () => {
+    const sentRequests: Array<{ method: string; pathname: string; body: Record<string, unknown> }> = [];
+    server.use(
+      http.put(`${API}/users/:id`, async ({ params, request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        sentRequests.push({ method: request.method, pathname: new URL(request.url).pathname, body });
+        return HttpResponse.json({
+          success: true,
+          data: {
+            id: String(params.id),
+            username: body.username,
+            email: body.email,
+            fullName: body.fullName,
+            status: "ACTIVO",
+          },
+        });
+      }),
+    );
+
+    const withoutPw = await updateUser("11111111-1111-1111-1111-111111111111", {
+      username: " admin_edit ",
+      email: " admin2@uam.edu.ni ",
+      fullName: " Admin Editado ",
+      password: "",
+    });
+    expect(withoutPw.username).toBe("admin_edit");
+    expect(sentRequests[0]).toEqual({
+      method: "PUT",
+      pathname: "/users/11111111-1111-1111-1111-111111111111",
+      body: {
+        username: "admin_edit",
+        email: "admin2@uam.edu.ni",
+        fullName: "Admin Editado",
+      },
+    });
+    expect("password" in sentRequests[0]!.body).toBe(false);
+
+    await updateUser("11111111-1111-1111-1111-111111111111", {
+      username: "admin_edit",
+      email: "admin2@uam.edu.ni",
+      fullName: "Admin Editado",
+      password: "NuevaClave2026!",
+    });
+    expect(sentRequests[1]).toEqual({
+      method: "PUT",
+      pathname: "/users/11111111-1111-1111-1111-111111111111",
+      body: {
+        username: "admin_edit",
+        email: "admin2@uam.edu.ni",
+        fullName: "Admin Editado",
+        password: "NuevaClave2026!",
+      },
+    });
   });
 });
 
