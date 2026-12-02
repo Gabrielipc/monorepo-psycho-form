@@ -40,6 +40,7 @@ import { Route as AppInstrumentosVersionIdRouteImport } from './routes/app/instr
 import { Route as AppParticipantesIndexRouteImport } from './routes/app/participantes.index'
 import { Route as AppParticipantesIdRouteImport } from './routes/app/participantes.$id'
 import { Route as AppResultadosIndexRouteImport } from './routes/app/resultados.index'
+import { Route as AppSeccionesSeccionRouteImport } from './routes/app/secciones.$seccion'
 import { Route as AppSesionesIndexRouteImport } from './routes/app/sesiones.index'
 import { Route as AppSesionesIdRouteImport } from './routes/app/sesiones.$id'
 import { Route as AppSesionesNuevaRouteImport } from './routes/app/sesiones.nueva'
@@ -210,6 +211,11 @@ const AppResultadosIndexRoute = AppResultadosIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppResultadosRoute,
 } as any)
+const AppSeccionesSeccionRoute = AppSeccionesSeccionRouteImport.update({
+  id: '/secciones/$seccion',
+  path: '/secciones/$seccion',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSesionesIndexRoute = AppSesionesIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -313,6 +319,7 @@ export interface FileRoutesByFullPath {
   '/evaluacion/acceso': typeof EvaluacionAccesoRoute
   '/app/instrumentos/$versionId': typeof AppInstrumentosVersionIdRouteWithChildren
   '/app/participantes/$id': typeof AppParticipantesIdRoute
+  '/app/secciones/$seccion': typeof AppSeccionesSeccionRoute
   '/app/sesiones/$id': typeof AppSesionesIdRouteWithChildren
   '/app/sesiones/nueva': typeof AppSesionesNuevaRoute
   '/evaluacion/sesion': typeof EvaluacionRunnerSesionRoute
@@ -356,6 +363,7 @@ export interface FileRoutesByTo {
   '/evaluacion/acceso': typeof EvaluacionAccesoRoute
   '/app/instrumentos/$versionId': typeof AppInstrumentosVersionIdRouteWithChildren
   '/app/participantes/$id': typeof AppParticipantesIdRoute
+  '/app/secciones/$seccion': typeof AppSeccionesSeccionRoute
   '/app/sesiones/nueva': typeof AppSesionesNuevaRoute
   '/evaluacion/sesion': typeof EvaluacionRunnerSesionRoute
   '/app/participantes': typeof AppParticipantesIndexRoute
@@ -402,6 +410,7 @@ export interface FileRoutesById {
   '/evaluacion/acceso': typeof EvaluacionAccesoRoute
   '/app/instrumentos/$versionId': typeof AppInstrumentosVersionIdRouteWithChildren
   '/app/participantes/$id': typeof AppParticipantesIdRoute
+  '/app/secciones/$seccion': typeof AppSeccionesSeccionRoute
   '/app/sesiones/$id': typeof AppSesionesIdRouteWithChildren
   '/app/sesiones/nueva': typeof AppSesionesNuevaRoute
   '/evaluacion/_runner/sesion': typeof EvaluacionRunnerSesionRoute
@@ -450,6 +459,7 @@ export interface FileRouteTypes {
     | '/evaluacion/acceso'
     | '/app/instrumentos/$versionId'
     | '/app/participantes/$id'
+    | '/app/secciones/$seccion'
     | '/app/sesiones/$id'
     | '/app/sesiones/nueva'
     | '/evaluacion/sesion'
@@ -493,6 +503,7 @@ export interface FileRouteTypes {
     | '/evaluacion/acceso'
     | '/app/instrumentos/$versionId'
     | '/app/participantes/$id'
+    | '/app/secciones/$seccion'
     | '/app/sesiones/nueva'
     | '/evaluacion/sesion'
     | '/app/participantes'
@@ -538,6 +549,7 @@ export interface FileRouteTypes {
     | '/evaluacion/acceso'
     | '/app/instrumentos/$versionId'
     | '/app/participantes/$id'
+    | '/app/secciones/$seccion'
     | '/app/sesiones/$id'
     | '/app/sesiones/nueva'
     | '/evaluacion/_runner/sesion'
@@ -786,6 +798,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppResultadosIndexRouteImport
       parentRoute: typeof AppResultadosRoute
     }
+    '/app/secciones/$seccion': {
+      id: '/app/secciones/$seccion'
+      path: '/secciones/$seccion'
+      fullPath: '/app/secciones/$seccion'
+      preLoaderRoute: typeof AppSeccionesSeccionRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/app/sesiones/': {
       id: '/app/sesiones/'
       path: '/'
@@ -989,6 +1008,7 @@ interface AppRouteChildren {
   AppSesionesRoute: typeof AppSesionesRouteWithChildren
   AppSexosRoute: typeof AppSexosRoute
   AppUsuariosRoute: typeof AppUsuariosRoute
+  AppSeccionesSeccionRoute: typeof AppSeccionesSeccionRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -1010,6 +1030,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSesionesRoute: AppSesionesRouteWithChildren,
   AppSexosRoute: AppSexosRoute,
   AppUsuariosRoute: AppUsuariosRoute,
+  AppSeccionesSeccionRoute: AppSeccionesSeccionRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

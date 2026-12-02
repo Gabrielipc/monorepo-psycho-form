@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createParticipant, deleteParticipant } from "../../api/endpoints/academic";
+import { createParticipant, deleteParticipant, updateParticipant } from "../../api/endpoints/academic";
 import type { ParticipantInput } from "../../api/schemas/academic";
 import { createAccountScopedMutation, isScopeCurrent } from "../accountScopedMutation";
 import { participantKeys } from "./queries";
@@ -17,6 +17,25 @@ export function useCreateParticipant() {
     },
     onSuccess: (_data, _vars, context) =>
       isScopeCurrent(context) ? qc.invalidateQueries({ queryKey: participantKeys.lists() }) : undefined,
+  });
+}
+
+export function useUpdateParticipant() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: [...participantKeys.all, "update"],
+    onMutate: scoped.onMutate,
+    mutationFn: ({ id, input }: { id: string; input: ParticipantInput }, ctx) => {
+      scoped.guard(ctx);
+      return updateParticipant(id, input);
+    },
+    onSuccess: (_data, { id }, context) =>
+      isScopeCurrent(context)
+        ? Promise.all([
+            qc.invalidateQueries({ queryKey: participantKeys.lists() }),
+            qc.invalidateQueries({ queryKey: participantKeys.detail(id) }),
+          ])
+        : undefined,
   });
 }
 

@@ -16,6 +16,7 @@ import {
 } from "../../../app/components/ui/dialog";
 import { useConfirm } from "../../../app/components/ui/confirm-dialog";
 import { Label } from "../../../app/components/ui/label";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { Skeleton } from "../../../app/components/ui/skeleton";
 import { StatusBadge } from "../../../app/components/ui/status-badge";
@@ -229,19 +230,17 @@ export function SessionDetailLayout({ sessionId }: { sessionId: number }) {
   });
   const query = useQuery({ ...sessionDetailQuery(sessionId, { poll: monitorActive }), enabled: validId });
 
-  const breadcrumbs = (name: string) => [
-    {
-      label: "Sesiones",
-      to: "/app/sesiones",
-      renderLink: ({ label }: { label: string }) => <Link to="/app/sesiones">{label}</Link>,
-    },
-    { label: name },
-  ];
+  const breadcrumbs = (name: string) =>
+    sectionBreadcrumbs("aplicacion", { label: "Sesiones", to: "/app/sesiones" }, name);
 
   if (!validId) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Sesión no encontrada" breadcrumbs={breadcrumbs("No encontrada")} />
+        <PageHeader
+          title="Sesión no encontrada"
+          breadcrumbs={breadcrumbs("No encontrada")}
+          renderBreadcrumbLink={renderAppBreadcrumbLink}
+        />
         <p role="alert" className="text-sm text-muted-foreground">
           El identificador de sesión no es válido.
         </p>
@@ -262,7 +261,11 @@ export function SessionDetailLayout({ sessionId }: { sessionId: number }) {
   if (query.isError && query.data === undefined) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Sesión" breadcrumbs={breadcrumbs("Detalle")} />
+        <PageHeader
+          title="Sesión"
+          breadcrumbs={breadcrumbs("Detalle")}
+          renderBreadcrumbLink={renderAppBreadcrumbLink}
+        />
         <div
           role="alert"
           className="flex flex-col items-center justify-center rounded-lg border border-danger-border bg-danger-muted/60 p-6 text-center"
@@ -289,6 +292,7 @@ export function SessionDetailLayout({ sessionId }: { sessionId: number }) {
           <PageHeader
             className="border-b-0 pb-0"
             breadcrumbs={breadcrumbs(session.name)}
+            renderBreadcrumbLink={renderAppBreadcrumbLink}
             title={
               <span className="flex flex-wrap items-center gap-3">
                 {session.name}

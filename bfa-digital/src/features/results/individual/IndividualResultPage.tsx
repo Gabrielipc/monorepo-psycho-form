@@ -7,6 +7,7 @@ import { Badge } from "../../../app/components/ui/badge";
 import { Button } from "../../../app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../app/components/ui/card";
 import { EmptyState } from "../../../app/components/ui/empty-state";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { Skeleton } from "../../../app/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../../../app/components/ui/table";
@@ -109,8 +110,12 @@ export function IndividualResultPage({ attemptId: rawId }: { attemptId: string }
     <PageHeader
       title="Reporte individual confidencial"
       subtitle={attemptId === null ? undefined : `Resultado del intento #${attemptId}`}
-      breadcrumbs={[{ label: "Resultados", to: "/app/resultados" }, { label: "Resultado individual" }]}
-      renderBreadcrumbLink={({ label }) => <Link to="/app/resultados">{label}</Link>}
+      breadcrumbs={sectionBreadcrumbs(
+        "resultados",
+        { label: "Resultados individuales", to: "/app/resultados" },
+        "Resultado individual",
+      )}
+      renderBreadcrumbLink={renderAppBreadcrumbLink}
       actions={
         attemptId === null || result.isPending ? undefined : (
           <>

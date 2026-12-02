@@ -7,6 +7,7 @@ import type { AttemptStatus } from "../../../api/schemas/results";
 import { Button } from "../../../app/components/ui/button";
 import { EmptyState } from "../../../app/components/ui/empty-state";
 import { Input } from "../../../app/components/ui/input";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { DEFAULT_ATTEMPTS_PAGE_SIZE } from "../attempts-source";
 import { AttemptsTable } from "../components/AttemptsTable";
@@ -86,6 +87,8 @@ export function ResultsListPage({ search, onSessionChange }: ResultsListPageProp
     <PageHeader
       title="Resultados individuales"
       subtitle="Consulta las respuestas y el resultado con baremo de cada intento."
+      breadcrumbs={sectionBreadcrumbs("resultados", "Resultados individuales")}
+      renderBreadcrumbLink={renderAppBreadcrumbLink}
       actions={
         <Button type="button" variant="outline" disabled={!sessionsReady || attempts.isFetching} onClick={() => void attempts.refetch()}>
           <RefreshCw className="size-4" aria-hidden="true" />

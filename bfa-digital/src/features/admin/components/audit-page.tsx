@@ -16,6 +16,7 @@ import {
 import { EmptyState } from "../../../app/components/ui/empty-state";
 import { Input } from "../../../app/components/ui/input";
 import { Label } from "../../../app/components/ui/label";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../app/components/ui/select";
 import { errorMessage } from "../error-message";
@@ -176,6 +177,7 @@ export function AuditPage() {
       id: "details",
       header: <span className="sr-only">Detalle</span>,
       className: "w-12 text-right",
+      sticky: "right",
       cell: (row) => (
         <Button
           type="button"
@@ -195,6 +197,8 @@ export function AuditPage() {
       <PageHeader
         title="Auditoría"
         subtitle="Registro cronológico de eventos y cambios sensibles realizados en el sistema."
+        breadcrumbs={sectionBreadcrumbs("administracion", "Auditoría")}
+        renderBreadcrumbLink={renderAppBreadcrumbLink}
       />
 
       <DataTable

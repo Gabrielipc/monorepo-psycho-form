@@ -6,6 +6,7 @@ import type { DimensionAggregate, SessionResultSummary } from "../../../api/sche
 import { Button } from "../../../app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../app/components/ui/card";
 import { EmptyState } from "../../../app/components/ui/empty-state";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { Progress } from "../../../app/components/ui/progress";
 import { Skeleton } from "../../../app/components/ui/skeleton";
@@ -144,6 +145,8 @@ export function ResultsDashboardPage({ search, onSessionChange }: ResultsDashboa
     <PageHeader
       title="Dashboard de resultados"
       subtitle="Indicadores agregados de una sesión de aplicación."
+      breadcrumbs={sectionBreadcrumbs("resultados", "Resultados agregados")}
+      renderBreadcrumbLink={renderAppBreadcrumbLink}
       actions={
         <Button
           type="button"

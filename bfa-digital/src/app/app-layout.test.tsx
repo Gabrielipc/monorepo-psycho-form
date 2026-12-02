@@ -141,72 +141,146 @@ describe("AppLayout", () => {
     queryClient.clear();
   });
 
-  it("en modo contraído agrupa por sección, usa Link directo si hay un ítem y DropdownMenu si hay varios", async () => {
-    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, "true");
-    const { unmount, queryClient, router } = await renderAppShell("/app/dashboard", Object.values(PERMISSIONS));
+  const SECTION_NAMES = ["General", "Catálogos", "Aplicación", "Instrumentos", "Resultados", "Administración"];
+  const ALL = Object.values(PERMISSIONS);
 
+  it("expandido muestra solo un link por sección, sin módulos", async () => {
+    const { unmount, queryClient } = await renderAppShell("/app/dashboard", ALL);
     const nav = screen.getByRole("navigation", { name: "Navegación principal" });
-
-    // Un único control por grupo visible (2 grupos con 1 ítem + 4 grupos con varios ítems)
     const links = within(nav).getAllByRole("link");
-    const buttons = within(nav).getAllByRole("button");
-    expect(links).toHaveLength(2);
-    expect(buttons).toHaveLength(4);
-
-    // Grupos de un único ítem son Link directo sin menú
-    expect(within(nav).getByRole("link", { name: "General" })).toHaveAttribute("href", "/app/dashboard");
-    expect(within(nav).getByRole("link", { name: "Instrumentos" })).toHaveAttribute("href", "/app/instrumentos");
+    expect(links.map((l) => l.textContent)).toEqual(SECTION_NAMES);
     expect(within(nav).queryByRole("link", { name: "Carreras" })).not.toBeInTheDocument();
-    expect(within(nav).queryByRole("link", { name: "Resultados individuales" })).not.toBeInTheDocument();
-
-    // Abrir grupo con varios ítems (Resultados)
-    const resultsTrigger = within(nav).getByRole("button", { name: "Resultados" });
-    expect(resultsTrigger).toHaveAttribute("title", "Resultados");
-    fireEvent.pointerDown(resultsTrigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
-    fireEvent.click(resultsTrigger);
-
-    const menu = await waitFor(() => screen.getByRole("menu"));
-    expect(within(menu).getByText("Resultados")).toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: "Calificar intentos" })).toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: "Revisión manual" })).toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: "Resultados individuales" })).toBeInTheDocument();
-    expect(within(menu).getByRole("menuitem", { name: "Resultados agregados" })).toBeInTheDocument();
-    const reportsItem = within(menu).getByRole("menuitem", { name: "Centro de reportes" });
-    expect(reportsItem).toBeInTheDocument();
-
-    // Elegir un ítem navega y cierra el menú
-    fireEvent.click(reportsItem);
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/app/reportes");
-      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    });
-
+    expect(within(nav).queryByRole("link", { name: "Centro de reportes" })).not.toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "General" })).toHaveAttribute("href", "/app/dashboard");
+    expect(within(nav).getByRole("link", { name: "Instrumentos" })).toHaveAttribute("href", "/app/secciones/instrumentos");
+    expect(within(nav).getByRole("link", { name: "Resultados" })).toHaveAttribute("href", "/app/secciones/resultados");
+    expect(within(nav).getByRole("link", { name: "Catálogos" })).toHaveAttribute("href", "/app/secciones/catalogos");
     unmount();
     queryClient.clear();
   });
 
-  it("marca como activo solo el grupo de la ruta actual sin colisiones de prefijo", async () => {
+  it("contraído muestra los mismos 6 links por aria-label y sin botones en el nav", async () => {
     window.localStorage.setItem(SIDEBAR_STORAGE_KEY, "true");
-    const { unmount, queryClient } = await renderAppShell("/app/dashboard-resultados", Object.values(PERMISSIONS));
-
+    const { unmount, queryClient } = await renderAppShell("/app/dashboard", ALL);
     const nav = screen.getByRole("navigation", { name: "Navegación principal" });
+    expect(within(nav).getAllByRole("link")).toHaveLength(6);
+    for (const name of SECTION_NAMES) {
+      expect(within(nav).getByRole("link", { name })).toHaveAttribute("aria-label", name);
+    }
+    expect(within(nav).queryAllByRole("button")).toHaveLength(0);
+    unmount();
+    queryClient.clear();
+  });
 
-    const resultsTrigger = within(nav).getByRole("button", { name: "Resultados" });
-    expect(resultsTrigger).toHaveAttribute("aria-current", "true");
-    expect(resultsTrigger).toHaveClass("bg-sidebar-accent", "text-sidebar-accent-foreground");
+  it("marca activa solo la sección de la ruta actual sin colisiones de prefijo", async () => {
+    const { unmount, queryClient } = await renderAppShell("/app/dashboard-resultados", ALL);
+    const nav = screen.getByRole("navigation", { name: "Navegación principal" });
+    const results = within(nav).getByRole("link", { name: "Resultados" });
+    // Módulo dentro de la sección: la sección es la actual, pero el link (hub) no es la página actual.
+    expect(results).toHaveAttribute("aria-current", "true");
+    expect(results).toHaveClass("bg-sidebar-accent");
+    const general = within(nav).getByRole("link", { name: "General" });
+    expect(general).not.toHaveAttribute("aria-current");
+    expect(general).not.toHaveClass("bg-sidebar-accent");
+    unmount();
+    queryClient.clear();
+  });
 
-    const generalLink = within(nav).getByRole("link", { name: "General" });
-    expect(generalLink).not.toHaveAttribute("aria-current", "page");
-    expect(generalLink).not.toHaveClass("bg-sidebar-accent");
+  it("usa aria-current=page en la ruta exacta del link y true en los módulos de la sección", async () => {
+    const { unmount, queryClient, router } = await renderAppShell("/app/dashboard", ALL);
+    const nav = screen.getByRole("navigation", { name: "Navegación principal" });
+    expect(within(nav).getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
+    await router.navigate({ to: "/app/instrumentos" });
+    await waitFor(() =>
+      expect(within(nav).getByRole("link", { name: "Instrumentos" })).toHaveAttribute("aria-current", "true"),
+    );
+    expect(within(nav).getByRole("link", { name: "General" })).not.toHaveAttribute("aria-current");
+    unmount();
+    queryClient.clear();
+  });
 
-    // Dentro del menú desplegable de Resultados, solo "Resultados agregados" está activo (no "/app/resultados")
-    fireEvent.pointerDown(resultsTrigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
-    fireEvent.click(resultsTrigger);
+  it("marca activa la sección en su hub", async () => {
+    const { unmount, queryClient } = await renderAppShell("/app/secciones/resultados", ALL);
+    const nav = screen.getByRole("navigation", { name: "Navegación principal" });
+    const results = within(nav).getByRole("link", { name: "Resultados" });
+    expect(results).toHaveAttribute("aria-current", "page");
+    expect(results).toHaveClass("bg-sidebar-accent");
+    unmount();
+    queryClient.clear();
+  });
 
-    const menu = await waitFor(() => screen.getByRole("menu"));
-    expect(within(menu).getByRole("menuitem", { name: "Resultados agregados" })).toHaveClass("bg-sidebar-accent");
-    expect(within(menu).getByRole("menuitem", { name: "Resultados individuales" })).not.toHaveClass("bg-sidebar-accent");
+  it("al elegir Resultados muestra el hub con cards y navega al módulo", async () => {
+    const { unmount, queryClient, router, container } = await renderAppShell("/app/dashboard", ALL);
+    const nav = screen.getByRole("navigation", { name: "Navegación principal" });
+    fireEvent.click(within(nav).getByRole("link", { name: "Resultados" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/secciones/resultados"));
+    const main = container.querySelector("main")!;
+    expect(await within(main).findByRole("heading", { name: "Resultados", level: 1 })).toBeInTheDocument();
+    const cards = within(main).getAllByRole("link").filter((l) => l.getAttribute("href")?.startsWith("/app/") && !l.getAttribute("href")?.startsWith("/app/secciones"));
+    const names = ["Calificar intentos", "Revisión manual", "Resultados individuales", "Resultados agregados", "Centro de reportes"];
+    for (const n of names) {
+      expect(within(main).getByRole("link", { name: new RegExp(`^${n}`) })).toBeInTheDocument();
+    }
+    expect(cards.length).toBeGreaterThanOrEqual(5);
+    fireEvent.click(within(main).getByRole("link", { name: /^Centro de reportes/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/reportes"));
+    unmount();
+    queryClient.clear();
+  });
 
+  it("con permisos parciales el hub solo muestra las cards permitidas", async () => {
+    const { unmount, queryClient, container } = await renderAppShell("/app/secciones/resultados", [PERMISSIONS.RESULTADO_VER]);
+    const main = container.querySelector("main")!;
+    await within(main).findByRole("link", { name: /^Revisión manual/ });
+    expect(within(main).getByRole("link", { name: /^Resultados individuales/ })).toBeInTheDocument();
+    expect(within(main).getByRole("link", { name: /^Resultados agregados/ })).toBeInTheDocument();
+    expect(within(main).getByRole("link", { name: /^Centro de reportes/ })).toBeInTheDocument();
+    expect(within(main).queryByRole("link", { name: /^Calificar intentos/ })).not.toBeInTheDocument();
+    unmount();
+    queryClient.clear();
+  });
+
+  it("con un solo módulo visible la sección igual abre su hub con una card; General va directo a Inicio", async () => {
+    const { unmount, queryClient, router, container } = await renderAppShell("/app/dashboard", [PERMISSIONS.CARRERA_LEER]);
+    const nav = screen.getByRole("navigation", { name: "Navegación principal" });
+    expect(within(nav).getByRole("link", { name: "Catálogos" })).toHaveAttribute("href", "/app/secciones/catalogos");
+    expect(within(nav).getByRole("link", { name: "General" })).toHaveAttribute("href", "/app/dashboard");
+    fireEvent.click(within(nav).getByRole("link", { name: "Catálogos" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/secciones/catalogos"));
+    const main = container.querySelector("main")!;
+    const cards = await within(main).findAllByRole("link", { name: /^Carreras/ });
+    expect(cards).toHaveLength(1);
+    expect(within(main).queryByRole("link", { name: /^Cohortes/ })).not.toBeInTheDocument();
+    await router.navigate({ to: "/app/secciones/$seccion", params: { seccion: "general" } });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/dashboard"));
+    unmount();
+    queryClient.clear();
+  });
+
+  it("redirige slugs inexistentes al dashboard y secciones sin permisos a /no-autorizado", async () => {
+    const { unmount, queryClient, router } = await renderAppShell("/app/dashboard", [PERMISSIONS.CARRERA_LEER]);
+    await router.navigate({ to: "/app/secciones/$seccion", params: { seccion: "no-existe" } });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app/dashboard"));
+    await router.navigate({ to: "/app/secciones/$seccion", params: { seccion: "administracion" } });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/no-autorizado"));
+    unmount();
+    queryClient.clear();
+  });
+
+  it("muestra el botón de contraer cuando está expandida y solo oculta con hover/foco al estar colapsada", async () => {
+    const { unmount, queryClient } = await renderAppShell("/app/dashboard");
+    const collapseBtn = screen.getByRole("button", { name: "Contraer menú" });
+    expect(collapseBtn).not.toHaveClass("opacity-0");
+    expect(collapseBtn).toHaveClass("ml-auto");
+
+    fireEvent.click(collapseBtn);
+
+    const expandBtn = screen.getByRole("button", { name: "Expandir menú" });
+    expect(expandBtn).toHaveClass("opacity-0", "group-hover/brand:opacity-100", "focus-visible:opacity-100");
+    // Sin hover (táctil) el botón siempre es visible.
+    expect(expandBtn).toHaveClass("[@media(hover:none)]:opacity-100");
+    expandBtn.focus();
+    expect(document.activeElement).toBe(expandBtn);
     unmount();
     queryClient.clear();
   });

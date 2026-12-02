@@ -8,6 +8,7 @@ import { useConfirm } from "../../../app/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn } from "../../../app/components/ui/data-table";
 import { EmptyState } from "../../../app/components/ui/empty-state";
 import { Input } from "../../../app/components/ui/input";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { useStaffAuth } from "../../../store/staffAuth";
 import type { CatalogDefinition, CatalogFormValues } from "../definitions";
@@ -102,6 +103,8 @@ export function CatalogPage<T extends CatalogType>({ definition }: { definition:
       <PageHeader
         title={definition.title}
         subtitle={definition.description}
+        breadcrumbs={sectionBreadcrumbs("catalogos", definition.title)}
+        renderBreadcrumbLink={renderAppBreadcrumbLink}
         actions={
           canCreate ? (
             <Button type="button" onClick={() => setDialogOpen(true)}>
