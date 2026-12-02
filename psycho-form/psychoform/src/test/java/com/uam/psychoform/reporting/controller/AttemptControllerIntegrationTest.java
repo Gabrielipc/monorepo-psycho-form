@@ -125,6 +125,26 @@ class AttemptControllerIntegrationTest {
     }
 
     @Test
+    void noCuentaRevisionesHeredadasDeUnaEstrategiaSinRevisionManual() throws Exception {
+        seeded = seedScenario();
+        new TransactionTemplate(txManager).executeWithoutResult(status -> {
+            // Simula datos previos al cambio: la version pasa a MATRIZ_DIMENSIONAL con revisiones ya creadas.
+            jdbc.execute("set local session_replication_role = replica");
+            jdbc.update("update version_test set estrategia_calificacion_id = (select estrategia_calificacion_id "
+                    + "from estrategia_calificacion where codigo = 'MATRIZ_DIMENSIONAL') where version_test_id = ?",
+                    seeded.version1Id());
+        });
+
+        mvc.perform(get("/attempts")
+                        .param("sessionId", String.valueOf(seeded.session1Id()))
+                        .param("scored", "true")
+                        .header("Authorization", bearer(Set.of("RESULTADO_VER"), Set.of("CONSULTOR_REPORTES"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].attemptId").value(seeded.scoredAttemptId()))
+                .andExpect(jsonPath("$.data.content[0].pendingManualReviews").value(0));
+    }
+
+    @Test
     void psicologoConCalificacionEjecutarObtiene200YSinToken401() throws Exception {
         seeded = seedScenario();
 

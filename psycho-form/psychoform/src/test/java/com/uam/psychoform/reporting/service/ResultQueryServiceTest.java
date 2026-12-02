@@ -254,6 +254,21 @@ class ResultQueryServiceTest {
     }
 
     @Test
+    void detalleNoMuestraRevisionManualHeredadaSiLaEstrategiaNoLaAdmite() {
+        DetalleEscenario d = detalleEscenario(com.uam.psychoform.instrument.model.TipoRespuesta.OPCION_UNICA);
+        estrategiaDeLaVersion(d, "MATRIZ_DIMENSIONAL");
+        d.respuesta.setRequiereRevisionManual(true);
+        when(calificaciones.findByResultadoId(8L)).thenReturn(List.of());
+
+        assertThat(serviceWithStrategies().getDetailedAttemptResult(7L).subtests().getFirst().items().getFirst()
+                .response().requiresManualReview()).isFalse();
+
+        estrategiaDeLaVersion(d, "CLAVE_SIMPLE");
+        assertThat(serviceWithStrategies().getDetailedAttemptResult(7L).subtests().getFirst().items().getFirst()
+                .response().requiresManualReview()).isTrue();
+    }
+
+    @Test
     void detalleConClaveSimpleSigueInformandoCorrectasEIncorrectas() {
         DetalleEscenario d = detalleEscenario(com.uam.psychoform.instrument.model.TipoRespuesta.OPCION_UNICA);
         estrategiaDeLaVersion(d, "CLAVE_SIMPLE");
