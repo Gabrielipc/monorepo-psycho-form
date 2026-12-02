@@ -158,6 +158,8 @@ public class ResultQueryService {
         LocalDateTime scoredAt = resultadoOpt.map(Resultado::getCalculadoEn).orElse(null);
         // Correctas e incorrectas solo se informan si la estrategia del intento califica por aciertos.
         boolean correctnessApplies = correctnessApplies(version.getEstrategiaCalificacion());
+        // Una marca de revision heredada no cuenta si la estrategia del intento no admite revision manual.
+        boolean manualReviewApplies = manualReviewApplies(version.getEstrategiaCalificacion());
         Integer correctCount = correctnessApplies
                 ? resultadoOpt.map(Resultado::getCantidadCorrectas).orElse(null) : null;
         Integer incorrectCount = correctnessApplies
@@ -243,8 +245,9 @@ public class ResultQueryService {
 
                     // Un item pendiente de revision manual no es incorrecto: la marca (isCorrect) queda en null hasta
                     // que se resuelva. La marca de revision sale de la calificacion cuando existe.
-                    boolean pendingReview = cal != null ? Boolean.TRUE.equals(cal.getRequiereRevisionManual())
-                            : Boolean.TRUE.equals(resp.getRequiereRevisionManual());
+                    boolean pendingReview = manualReviewApplies
+                            && (cal != null ? Boolean.TRUE.equals(cal.getRequiereRevisionManual())
+                                    : Boolean.TRUE.equals(resp.getRequiereRevisionManual()));
                     Boolean responseCorrect = cal == null || pendingReview ? null : cal.getEsCorrecta();
 
                     respDetail = new ResponseDetailView(
@@ -264,7 +267,8 @@ public class ResultQueryService {
                 List<OpcionItem> itemOptions = optionsByItemId.getOrDefault(item.getId(), List.of());
                 ClaveRespuesta key = keysByItemId.get(item.getId());
                 // Misma precedencia que la calificacion: filas del conjunto, codigos esperados, opcion singular.
-                java.util.Set<Long> correctOptionIds = key == null ? java.util.Set.of()
+                // Sin aciertos (p. ej. MATRIZ_DIMENSIONAL) ninguna opcion es "correcta", aunque haya una clave guardada.
+                java.util.Set<Long> correctOptionIds = key == null || !correctnessApplies ? java.util.Set.of()
                         : ClaveCorrectnessEvaluator.correctOptionIds(item.getTipoRespuesta(), key,
                                 optionSetsByKeyId.get(key.getId()),
                                 itemOptions.stream()
@@ -356,6 +360,13 @@ public class ResultQueryService {
             return true;
         }
         return strategies.find(estrategia.getCodigo()).map(ScoringStrategy::reportsCorrectness).orElse(true);
+    }
+
+    private boolean manualReviewApplies(com.uam.psychoform.instrument.model.EstrategiaCalificacion estrategia) {
+        if (strategies == null || estrategia == null) {
+            return true;
+        }
+        return strategies.find(estrategia.getCodigo()).map(ScoringStrategy::supportsManualReview).orElse(true);
     }
 
     private TotalResultInterpretationView totalInterpretation(Long versionId, IntentoTest intento,

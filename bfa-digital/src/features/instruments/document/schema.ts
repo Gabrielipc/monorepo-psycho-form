@@ -395,6 +395,7 @@ export function validateVersionDocument(
         });
       }
 
+      const keyProblemsStart = problems.length;
       const activeKey =
         item.answerKey !== null && isActiveDraftNode(item.answerKey) ? item.answerKey : null;
 
@@ -581,6 +582,15 @@ export function validateVersionDocument(
           node: itemNode,
           field: "answerKey",
         });
+      }
+
+      // Una estrategia sin clave (MATRIZ_DIMENSIONAL) ignora las claves guardadas: su contenido no
+      // impide publicar. Solo se conservan los problemas que bloquean el guardado (restricciones de BD).
+      if (!strategyUsesAnswerKeys(options?.strategy?.strategyType)) {
+        const kept = problems
+          .splice(keyProblemsStart)
+          .filter((problem) => problem.blocksSave === true || !problem.field?.startsWith("answerKey"));
+        problems.push(...kept);
       }
 
       const activeItemImages = item.images.filter(isActiveDraftNode);

@@ -687,6 +687,17 @@ describe("validateVersionDocument", () => {
       expect(problem?.blocksSave).toBe(true);
     });
 
+    it("una clave heredada con códigos obsoletos no impide publicar con MATRIZ_DIMENSIONAL", () => {
+      const doc = createCleanDocument();
+      const item = doc.subtests[0]!.items[0]!;
+      item.responseType = "OPCION_MULTIPLE";
+      item.answerKey!.expectedText = "A,Z";
+      const codesFor = (strategy: typeof matriz) =>
+        validateVersionDocument(doc, { strategy }).errors.map((e) => e.code);
+      expect(codesFor(matriz)).not.toContain("ANSWER_KEY_UNKNOWN_OPTION_CODE");
+      expect(codesFor(claveSimple)).toContain("ANSWER_KEY_UNKNOWN_OPTION_CODE");
+    });
+
     it("sin estrategia, con CLAVE_SIMPLE o con una desconocida sigue exigiendo opción correcta", () => {
       const doc = createCleanDocument();
       doc.subtests[0]!.items[0]!.answerKey = null;

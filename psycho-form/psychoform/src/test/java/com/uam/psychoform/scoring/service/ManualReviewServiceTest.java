@@ -153,6 +153,40 @@ class ManualReviewServiceTest {
         verify(reviews).saveAndFlush(Mockito.any());
     }
 
+    @Test
+    void resolverUnaRevisionHeredadaDeUnaEstrategiaSinRevisionManualResponde409() {
+        RevisionManualRespuesta review = new RevisionManualRespuesta();
+        review.setId(90L);
+        review.setEstado(EstadoRevisionManual.PENDIENTE);
+        review.setRespuesta(answerWithStrategy(44L, MatrizDimensionalScoringStrategy.CODE));
+        when(reviews.findById(90L)).thenReturn(Optional.of(review));
+
+        assertThatThrownBy(() -> serviceWithStrategies().resolve(90L,
+                new ManualReviewService.ReviewCommand(new BigDecimal("1.00"), "ok", true)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("no admite revision manual");
+
+        assertThat(review.getEstado()).isEqualTo(EstadoRevisionManual.PENDIENTE);
+        Mockito.verifyNoInteractions(attempts, results);
+        verify(reviews, Mockito.never()).save(Mockito.any());
+    }
+
+    @Test
+    void laBandejaOmiteRevisionesHeredadasDeEstrategiasSinRevisionManual() {
+        RevisionManualRespuesta matriz = new RevisionManualRespuesta();
+        matriz.setId(91L);
+        matriz.setEstado(EstadoRevisionManual.PENDIENTE);
+        matriz.setRespuesta(answerWithStrategy(44L, MatrizDimensionalScoringStrategy.CODE));
+        RevisionManualRespuesta clave = new RevisionManualRespuesta();
+        clave.setId(92L);
+        clave.setEstado(EstadoRevisionManual.PENDIENTE);
+        clave.setRespuesta(answerWithStrategy(45L, ClaveSimpleScoringStrategy.CODE));
+        when(reviews.findPendingWithAnswerContext(Mockito.anyCollection())).thenReturn(List.of(matriz, clave));
+
+        assertThat(serviceWithStrategies().pending()).extracting(ManualReviewService.PendingReviewView::reviewId)
+                .containsExactly(92L);
+    }
+
     private ManualReviewService serviceWithStrategies() {
         return new ManualReviewService(reviews, answers, attempts, results, gradings, keys, recalculator, users,
                 currentActor, audit, CLOCK, new ScoringStrategyRegistry(
