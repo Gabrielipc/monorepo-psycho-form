@@ -64,9 +64,18 @@ public class ScoringResultWriter {
         this.clock = clock;
     }
 
-    /** Crea el resultado del intento con todas sus filas. */
+    /** Crea el resultado del intento con todas sus filas, para una estrategia que califica por aciertos. */
     public Resultado write(IntentoTest intento, EstrategiaCalificacion estrategia, Usuario actor,
             ScoringOutcome rawOutcome, ScoringContext context) {
+        return write(intento, estrategia, actor, rawOutcome, context, true);
+    }
+
+    /**
+     * Crea el resultado del intento con todas sus filas. Si la estrategia no califica por aciertos
+     * ({@code reportsCorrectness = false}), correctas e incorrectas quedan en 0.
+     */
+    public Resultado write(IntentoTest intento, EstrategiaCalificacion estrategia, Usuario actor,
+            ScoringOutcome rawOutcome, ScoringContext context, boolean reportsCorrectness) {
         ScoringOutcome outcome = normalize(rawOutcome);
         Resultado resultado = new Resultado();
         resultado.setIntento(intento);
@@ -74,7 +83,7 @@ public class ScoringResultWriter {
         resultado.setCalculadoPor(actor);
         resultado.setCalculadoEn(LocalDateTime.now(clock));
         resultado.setEstado(ESTADO_CALCULADO);
-        applyTotals(resultado, outcome);
+        applyTotals(resultado, outcome, reportsCorrectness);
         resultados.save(resultado);
 
         for (ItemScore item : outcome.items()) {
@@ -102,8 +111,14 @@ public class ScoringResultWriter {
      * dimension) se actualizan, insertan o borran segun el nuevo resultado. No cambia el intento del resultado.
      */
     public void reconcile(Resultado existing, ScoringOutcome rawOutcome, ScoringContext context) {
+        reconcile(existing, rawOutcome, context, true);
+    }
+
+    /** Igual que {@link #reconcile(Resultado, ScoringOutcome, ScoringContext)}, indicando si hay aciertos. */
+    public void reconcile(Resultado existing, ScoringOutcome rawOutcome, ScoringContext context,
+            boolean reportsCorrectness) {
         ScoringOutcome outcome = normalize(rawOutcome);
-        applyTotals(existing, outcome);
+        applyTotals(existing, outcome, reportsCorrectness);
         resultados.save(existing);
 
         Map<Long, CalificacionRespuesta> gradingsByAnswer = new LinkedHashMap<>();
@@ -189,14 +204,15 @@ public class ScoringResultWriter {
         return value == null ? null : value.setScale(2, RoundingMode.HALF_UP);
     }
 
-    private void applyTotals(Resultado resultado, ScoringOutcome outcome) {
+    private void applyTotals(Resultado resultado, ScoringOutcome outcome, boolean reportsCorrectness) {
         int items = outcome.items().size();
         int correct = (int) outcome.items().stream().filter(item -> Boolean.TRUE.equals(item.correct())).count();
         int pending = (int) outcome.items().stream().filter(ItemScore::pendingManualReview).count();
         resultado.setPuntajeTotalDirecto(outcome.totalDirectScore());
         resultado.setCantidadItems(items);
-        resultado.setCantidadCorrectas(correct);
-        resultado.setCantidadIncorrectas(items - correct);
+        // Las columnas no admiten null: sin aciertos se guardan en 0 y la consulta no las informa.
+        resultado.setCantidadCorrectas(reportsCorrectness ? correct : 0);
+        resultado.setCantidadIncorrectas(reportsCorrectness ? items - correct : 0);
         resultado.setCantidadPendientesRevision(pending);
         resultado.setRequiereRevisionManual(pending > 0);
     }

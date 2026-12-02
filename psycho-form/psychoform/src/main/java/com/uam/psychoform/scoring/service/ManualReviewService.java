@@ -5,6 +5,7 @@ import com.uam.psychoform.assessment.repository.IntentoTestRepository;
 import com.uam.psychoform.assessment.repository.RespuestaItemRepository;
 import com.uam.psychoform.audit.service.AuditLogService;
 import com.uam.psychoform.instrument.model.ClaveRespuesta;
+import com.uam.psychoform.instrument.model.EstrategiaCalificacion;
 import com.uam.psychoform.instrument.repository.ClaveRespuestaLookupRepository;
 import com.uam.psychoform.scoring.model.CalificacionRespuesta;
 import com.uam.psychoform.scoring.model.EstadoRevisionManual;
@@ -13,6 +14,7 @@ import com.uam.psychoform.scoring.model.RevisionManualRespuesta;
 import com.uam.psychoform.scoring.repository.CalificacionRespuestaRepository;
 import com.uam.psychoform.scoring.repository.ResultadoRepository;
 import com.uam.psychoform.scoring.repository.RevisionManualRespuestaRepository;
+import com.uam.psychoform.scoring.service.strategy.ScoringStrategy;
 import com.uam.psychoform.security.CurrentActor;
 import com.uam.psychoform.security.SecurityPermissions;
 import com.uam.psychoform.security.model.Usuario;
@@ -22,6 +24,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,11 +46,22 @@ public class ManualReviewService {
     private final CurrentActor currentActor;
     private final AuditLogService audit;
     private final Clock clock;
+    private final ScoringStrategyRegistry strategies;
 
     public ManualReviewService(RevisionManualRespuestaRepository reviews, RespuestaItemRepository answers,
             IntentoTestRepository attempts, ResultadoRepository results, CalificacionRespuestaRepository gradings,
             ClaveRespuestaLookupRepository keys, ResultRecalculator recalculator, UsuarioRepository users,
             CurrentActor currentActor, AuditLogService audit, Clock clock) {
+        this(reviews, answers, attempts, results, gradings, keys, recalculator, users, currentActor, audit, clock,
+                null);
+    }
+
+    @Autowired
+    public ManualReviewService(RevisionManualRespuestaRepository reviews, RespuestaItemRepository answers,
+            IntentoTestRepository attempts, ResultadoRepository results, CalificacionRespuestaRepository gradings,
+            ClaveRespuestaLookupRepository keys, ResultRecalculator recalculator, UsuarioRepository users,
+            CurrentActor currentActor, AuditLogService audit, Clock clock, ScoringStrategyRegistry strategies) {
+        this.strategies = strategies;
         this.reviews = reviews;
         this.answers = answers;
         this.attempts = attempts;
@@ -67,7 +81,9 @@ public class ManualReviewService {
      */
     @PreAuthorize(SecurityPermissions.CALIFICACION_EJECUTAR + " or " + SecurityPermissions.RESULTADO_VER)
     public List<PendingReviewView> pending() {
+        // Las revisiones heredadas de una estrategia que no admite revision manual no se pueden resolver: no se listan.
         return reviews.findPendingWithAnswerContext(INBOX_STATES).stream()
+                .filter(review -> supportsManualReview(review.getRespuesta()))
                 .map(this::toView)
                 .toList();
     }
@@ -77,6 +93,7 @@ public class ManualReviewService {
     public PendingReviewView createPendingForAnswer(Long answerId) {
         RespuestaItem answer = answers.findById(answerId)
                 .orElseThrow(() -> new EntityNotFoundException("Respuesta no encontrada: " + answerId));
+        requireManualReviewSupport(answer);
         lockAttempt(answer.getIntento().getId());
         RevisionManualRespuesta existing = reviews.findByRespuestaId(answerId).orElse(null);
         if (existing != null) {
@@ -100,6 +117,8 @@ public class ManualReviewService {
         RevisionManualRespuesta review = reviews.findById(reviewId)
                 .orElseThrow(() -> new EntityNotFoundException("Revision no encontrada: " + reviewId));
         RespuestaItem answer = review.getRespuesta();
+        // Una revision creada antes de rechazar estas estrategias no debe aplicarse: el recalculo ignoraria el puntaje.
+        requireManualReviewSupport(answer);
         Long attemptId = answer.getIntento().getId();
         // Serializa por intento: cada resolucion recalcula el total completo. El bloqueo dura toda la transaccion.
         lockAttempt(attemptId);
@@ -132,6 +151,35 @@ public class ManualReviewService {
                 String.valueOf(reviewId), null,
                 "{\"score\":" + command.score() + ",\"approved\":" + command.approved() + "}", null, null));
         return toView(review);
+    }
+
+    /**
+     * Rechaza (409) marcar para revision una respuesta cuya estrategia no la admite: la revision quedaria pendiente
+     * para siempre y el resultado la ignoraria.
+     */
+    private void requireManualReviewSupport(RespuestaItem answer) {
+        if (!supportsManualReview(answer)) {
+            throw new IllegalStateException("La estrategia de calificacion " + strategyOf(answer).getCodigo()
+                    + " no admite revision manual de respuestas");
+        }
+    }
+
+    /** Sin registro, sin estrategia o con una estrategia desconocida se conserva el flujo actual. */
+    private boolean supportsManualReview(RespuestaItem answer) {
+        EstrategiaCalificacion estrategia = strategies == null ? null : strategyOf(answer);
+        if (estrategia == null) {
+            return true;
+        }
+        return strategies.find(estrategia.getCodigo()).map(ScoringStrategy::supportsManualReview).orElse(true);
+    }
+
+    private static EstrategiaCalificacion strategyOf(RespuestaItem answer) {
+        if (answer == null || answer.getIntento() == null || answer.getIntento().getAsignacion() == null
+                || answer.getIntento().getAsignacion().getSesionAplicacion() == null
+                || answer.getIntento().getAsignacion().getSesionAplicacion().getVersionTest() == null) {
+            return null;
+        }
+        return answer.getIntento().getAsignacion().getSesionAplicacion().getVersionTest().getEstrategiaCalificacion();
     }
 
     private void lockAttempt(Long attemptId) {

@@ -87,10 +87,25 @@ En la rejilla, cada área aparece 10 veces como opción `A` y 10 veces como opci
 | bajo | Siempre `NIN` | Todas 0. Total 0 |
 | máximo | Siempre `AMB` | Cada área 20. Total 200 |
 
-## Pendientes
+## En la plataforma
 
-- **Segundo cotejo.** La guía pide que dos personas cotejen el contenido contra la hoja oficial, y por ahora hay uno solo.
-- **Pares sin marcar.** La hoja no dice qué hacer con un par sin marcar. Hoy un par sin respuesta no suma a ninguna área. Falta confirmarlo con quien administra el test.
-- **Casilla `T` del perfil.** La hoja no la explica. El sistema calcula como total la suma de todos los círculos marcados, que va de 0 a 200.
+- **Publicación.** Se publica desde el editor («Revisión y publicación» → «Verificar versión» → «Publicar versión») o con `cargar.py --publicar`. La verificación del editor no exige clave de respuesta para `MATRIZ_DIMENSIONAL`, y acepta opciones sin fila en la matriz, como `NIN`, que suman 0. Cada ítem debe tener al menos una opción activa con una fila utilizable.
+- **Detalle del resultado.** Muestra el puntaje de cada respuesta, incluido 0, y omite correctas e incorrectas, porque esta estrategia no califica por aciertos.
+- **Revisión manual.** `MATRIZ_DIMENSIONAL` no admite revisión manual. `POST /manual-review/answers/{id}/pending` responde 409 y no crea la revisión.
+
+## Reglas de aplicación pendientes de confirmación
+
+Los cuatro protocolos de «Casos resueltos a mano» validan el **cálculo**, no la **validez** del protocolo. Ninguna de estas reglas está implementada. Cada una se implementa solo cuando haya una fuente confirmada: el manual del test, o una indicación escrita de quien lo administra que cite su origen.
+
+| Regla | Comportamiento actual | Evidencia que falta para decidir |
+| :--- | :--- | :--- |
+| **Anulación de protocolos uniformes** (todo `A`, todo `B`, todo `AMB` o todo `NIN`) | Se califica normalmente. Por ejemplo, todo `AMB` da 20 por área y 200 en total. | La aplicación anterior anulaba estos protocolos, pero la hoja entregada no lo dice. Falta la fuente de esa regla y su criterio exacto: ¿cuenta solo el 100 % de respuestas iguales o también un umbral (por ejemplo, 90 de 100)? ¿Se anula todo el protocolo o solo se marca para revisión? |
+| **Anulación de protocolos incompletos** | Se califica con las respuestas dadas. | El número de pares sin marcar a partir del cual se anula, si existe, y si esa regla es del instrumento o de la aplicación anterior. |
+| **Tratamiento de omisiones** (par sin marcar) | No suma a ninguna área, igual que `NIN`. | Si un par en blanco equivale a `NIN`, se corrige de alguna forma (prorrateo o imputación) o cuenta para la anulación por protocolo incompleto. La hoja solo describe las cuatro formas de marcar. |
+| **Casilla `T` del perfil** | Se calcula como total la suma de todos los círculos marcados (0 a 200). | Qué representa `T` en el perfil «Índice de intereses»: total de marcas, número de pares respondidos u otro índice. La hoja no lo explica. |
+| **Segundo cotejo del contenido** | Primer cotejo hecho: áreas 100/100 y textos 97/100. Las 3 diferencias son tildes. | Que una segunda persona coteje `pares.csv` contra la rejilla oficial y deje constancia del resultado, como pide la guía. |
+
+**Otros límites conocidos:**
+
 - **Baremos.** El protocolo no trae baremos, así que el resultado es el perfil de puntaje directo, igual que en la hoja.
-- **Protocolos inválidos.** La aplicación original anula la prueba si está incompleta o si todas las respuestas son iguales (todo `NIN`, todo `AMB`, etc.). La plataforma no tiene hoy una forma de marcar un resultado como anulado sin cambiar el núcleo de calificación, así que esta regla no está implementada y queda reportada para quien mantiene la arquitectura.
+- **Cambio necesario para anular.** Hoy la plataforma no puede marcar un resultado como anulado sin cambiar el núcleo de calificación. Si se confirma alguna regla de anulación, primero hay que decidir ese cambio de arquitectura.

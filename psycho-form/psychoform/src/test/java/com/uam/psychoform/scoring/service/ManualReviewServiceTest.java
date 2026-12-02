@@ -39,6 +39,7 @@ import com.uam.psychoform.scoring.model.RevisionManualRespuesta;
 import com.uam.psychoform.scoring.repository.RevisionManualRespuestaRepository;
 import com.uam.psychoform.scoring.service.strategy.AnswerKey;
 import com.uam.psychoform.scoring.service.strategy.ClaveSimpleScoringStrategy;
+import com.uam.psychoform.scoring.service.strategy.MatrizDimensionalScoringStrategy;
 import com.uam.psychoform.scoring.service.strategy.ScoringContext;
 import com.uam.psychoform.scoring.service.strategy.ScoringContextBuilder;
 import com.uam.psychoform.security.CurrentActor;
@@ -122,6 +123,88 @@ class ManualReviewServiceTest {
         verify(loader).load(e.result.getIntento());
         verify(results).save(e.result);
         assertThat(e.result.getCantidadPendientesRevision()).isEqualTo(1);
+    }
+
+    @Test
+    void createPendingForAnswerRechazaEstrategiasSinRevisionManual() {
+        RespuestaItem answer = answerWithStrategy(44L, MatrizDimensionalScoringStrategy.CODE);
+        when(answers.findById(44L)).thenReturn(Optional.of(answer));
+
+        assertThatThrownBy(() -> serviceWithStrategies().createPendingForAnswer(44L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("MATRIZ_DIMENSIONAL no admite revision manual");
+
+        assertThat(answer.getRequiereRevisionManual()).isFalse();
+        verify(reviews, Mockito.never()).saveAndFlush(Mockito.any());
+        verify(answers, Mockito.never()).saveAndFlush(Mockito.any());
+        Mockito.verifyNoInteractions(attempts);
+    }
+
+    @Test
+    void createPendingForAnswerConClaveSimpleMantieneElFlujo() {
+        RespuestaItem answer = answerWithStrategy(44L, ClaveSimpleScoringStrategy.CODE);
+        when(answers.findById(44L)).thenReturn(Optional.of(answer));
+        when(attempts.findByIdForUpdate(33L)).thenReturn(Optional.of(answer.getIntento()));
+
+        ManualReviewService.PendingReviewView view = serviceWithStrategies().createPendingForAnswer(44L);
+
+        assertThat(view.status()).isEqualTo("PENDIENTE");
+        assertThat(answer.getRequiereRevisionManual()).isTrue();
+        verify(reviews).saveAndFlush(Mockito.any());
+    }
+
+    @Test
+    void resolverUnaRevisionHeredadaDeUnaEstrategiaSinRevisionManualResponde409() {
+        RevisionManualRespuesta review = new RevisionManualRespuesta();
+        review.setId(90L);
+        review.setEstado(EstadoRevisionManual.PENDIENTE);
+        review.setRespuesta(answerWithStrategy(44L, MatrizDimensionalScoringStrategy.CODE));
+        when(reviews.findById(90L)).thenReturn(Optional.of(review));
+
+        assertThatThrownBy(() -> serviceWithStrategies().resolve(90L,
+                new ManualReviewService.ReviewCommand(new BigDecimal("1.00"), "ok", true)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("no admite revision manual");
+
+        assertThat(review.getEstado()).isEqualTo(EstadoRevisionManual.PENDIENTE);
+        Mockito.verifyNoInteractions(attempts, results);
+        verify(reviews, Mockito.never()).save(Mockito.any());
+    }
+
+    @Test
+    void laBandejaOmiteRevisionesHeredadasDeEstrategiasSinRevisionManual() {
+        RevisionManualRespuesta matriz = new RevisionManualRespuesta();
+        matriz.setId(91L);
+        matriz.setEstado(EstadoRevisionManual.PENDIENTE);
+        matriz.setRespuesta(answerWithStrategy(44L, MatrizDimensionalScoringStrategy.CODE));
+        RevisionManualRespuesta clave = new RevisionManualRespuesta();
+        clave.setId(92L);
+        clave.setEstado(EstadoRevisionManual.PENDIENTE);
+        clave.setRespuesta(answerWithStrategy(45L, ClaveSimpleScoringStrategy.CODE));
+        when(reviews.findPendingWithAnswerContext(Mockito.anyCollection())).thenReturn(List.of(matriz, clave));
+
+        assertThat(serviceWithStrategies().pending()).extracting(ManualReviewService.PendingReviewView::reviewId)
+                .containsExactly(92L);
+    }
+
+    private ManualReviewService serviceWithStrategies() {
+        return new ManualReviewService(reviews, answers, attempts, results, gradings, keys, recalculator, users,
+                currentActor, audit, CLOCK, new ScoringStrategyRegistry(
+                        List.of(new ClaveSimpleScoringStrategy(), new MatrizDimensionalScoringStrategy())));
+    }
+
+    private static RespuestaItem answerWithStrategy(Long answerId, String strategyCode) {
+        RespuestaItem answer = answerGraph(answerId);
+        com.uam.psychoform.instrument.model.EstrategiaCalificacion estrategia =
+                new com.uam.psychoform.instrument.model.EstrategiaCalificacion();
+        estrategia.setCodigo(strategyCode);
+        com.uam.psychoform.instrument.model.VersionTest version = new com.uam.psychoform.instrument.model.VersionTest();
+        version.setEstrategiaCalificacion(estrategia);
+        com.uam.psychoform.assessment.model.SesionAplicacion session =
+                new com.uam.psychoform.assessment.model.SesionAplicacion();
+        session.setVersionTest(version);
+        answer.getIntento().getAsignacion().setSesionAplicacion(session);
+        return answer;
     }
 
     @Test

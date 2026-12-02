@@ -120,6 +120,9 @@ public class VersionTestService {
         if (version.getEstrategiaCalificacion() == null) {
             throw new IllegalStateException("La versión requiere estrategia de calificación para publicarse");
         }
+        // Se resuelve antes de promover: los UPDATE masivos de reglas y baremos limpian el contexto de persistencia y
+        // dejan desconectadas la version y su estrategia (perezosa).
+        ScoringStrategy strategy = strategies.require(version.getEstrategiaCalificacion());
         UUID actorId = currentActor.usuarioId();
         Usuario actor = usuarios.findById(actorId)
                 .orElseThrow(() -> new EntityNotFoundException("Usuario autenticado no encontrado: " + actorId));
@@ -129,11 +132,16 @@ public class VersionTestService {
             throw new IllegalStateException("La versión requiere reglas de calificación activas para publicarse");
         }
         baremos.publishActiveByVersionId(versionId, actor, approvedAt);
-        validateScoringConfiguration(version, ScoringContextLoader.ConfigurationScope.OFFICIAL, "publicar", false);
-        version.setEstado(EstadoVersionTest.PUBLICADO);
-        version.setPublicadoEn(LocalDateTime.now(clock));
-        repository.save(version);
-        return version;
+        validateScoringConfiguration(strategy, versionId, ScoringContextLoader.ConfigurationScope.OFFICIAL,
+                "publicar", false);
+        // Se vuelve a leer la version (el bloqueo de fila sigue tomado en esta transaccion) para cambiar su estado
+        // sobre una entidad administrada y devolverla con sus asociaciones accesibles.
+        VersionTest managed = repository.findByIdForUpdate(versionId)
+                .orElseThrow(() -> new EntityNotFoundException("Versión no encontrada: " + versionId));
+        managed.setEstado(EstadoVersionTest.PUBLICADO);
+        managed.setPublicadoEn(LocalDateTime.now(clock));
+        repository.save(managed);
+        return managed;
     }
 
     /**
@@ -143,10 +151,15 @@ public class VersionTestService {
      */
     private void validateScoringConfiguration(VersionTest version, ScoringContextLoader.ConfigurationScope scope,
             String action, boolean requireRules) {
-        ScoringStrategy strategy = strategies.require(version.getEstrategiaCalificacion());
+        validateScoringConfiguration(strategies.require(version.getEstrategiaCalificacion()), version.getId(), scope,
+                action, requireRules);
+    }
+
+    private void validateScoringConfiguration(ScoringStrategy strategy, Long versionId,
+            ScoringContextLoader.ConfigurationScope scope, String action, boolean requireRules) {
         ScoringConfiguration configuration = scope == ScoringContextLoader.ConfigurationScope.OFFICIAL
-                ? scoringLoader.loadConfiguration(version.getId())
-                : scoringLoader.loadConfiguration(version.getId(), scope);
+                ? scoringLoader.loadConfiguration(versionId)
+                : scoringLoader.loadConfiguration(versionId, scope);
         if (requireRules && configuration.rules().isEmpty()) {
             throw new IllegalStateException("La versión requiere reglas de calificación activas para publicarse");
         }

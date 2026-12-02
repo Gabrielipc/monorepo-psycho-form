@@ -33,6 +33,6 @@ public class ResultRecalculator {
         ScoringContext context = loader.load(intento);
         ScoringOutcome outcome = strategy.score(context);
         ScoringOutcomeValidator.validate(outcome, context);
-        writer.reconcile(resultado, outcome, context);
+        writer.reconcile(resultado, outcome, context, strategy.reportsCorrectness());
     }
 }

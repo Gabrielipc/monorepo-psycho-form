@@ -48,6 +48,18 @@ public class MatrizDimensionalScoringStrategy implements ScoringStrategy {
         return DESCRIPTOR;
     }
 
+    /** No hay aciertos: cada respuesta solo aporta puntaje a las escalas. */
+    @Override
+    public boolean reportsCorrectness() {
+        return false;
+    }
+
+    /** El puntaje sale solo de la matriz; una revision manual no lo cambiaria. */
+    @Override
+    public boolean supportsManualReview() {
+        return false;
+    }
+
     @Override
     public List<String> validateConfiguration(ScoringConfiguration configuration) {
         if (configuration.items().isEmpty()) {

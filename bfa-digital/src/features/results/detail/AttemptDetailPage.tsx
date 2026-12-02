@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { PendingServerSupportNotice } from "../components/PendingServerSupportNotice";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, CircleDashed, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, CircleDashed, Star, XCircle } from "lucide-react";
 
 import type { DetailedAttemptResult } from "../../../api/schemas/results";
 import { AuthenticatedImage } from "../../../app/components/ui/authenticated-image";
@@ -41,6 +41,14 @@ function ItemVerdict({ item }: { item: Item }) {
     return (
       <ToneBadge tone="danger" icon={<XCircle aria-hidden="true" />}>
         Incorrecto ({formatScore(response.scoreObtained ?? 0)} pts)
+      </ToneBadge>
+    );
+  }
+  if (response?.graded === true) {
+    // Estrategias sin aciertos/errores (MATRIZ_DIMENSIONAL): se muestra solo el puntaje, incluido 0.
+    return (
+      <ToneBadge tone="info" icon={<Star aria-hidden="true" />}>
+        Puntaje: {formatScore(response.scoreObtained ?? 0)} pts
       </ToneBadge>
     );
   }
@@ -260,11 +268,18 @@ export function AttemptDetailPage({ attemptId: rawId }: { attemptId: string }) {
       </div>
 
       {graded ? (
-        <section aria-label="Calificación global" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <section
+          aria-label="Calificación global"
+          className={`grid grid-cols-2 gap-3 ${detail.correctnessApplies ? "sm:grid-cols-4" : "sm:grid-cols-2"}`}
+        >
           {[
             ["Puntaje directo", `${formatScore(detail.totalScore)} pts`],
-            ["Correctas", String(detail.correctCount ?? 0)],
-            ["Incorrectas", String(detail.incorrectCount ?? 0)],
+            ...(detail.correctnessApplies
+              ? [
+                  ["Correctas", String(detail.correctCount ?? 0)],
+                  ["Incorrectas", String(detail.incorrectCount ?? 0)],
+                ]
+              : []),
             ["Pendientes de revisión", String(detail.pendingReviewCount ?? 0)],
           ].map(([label, value]) => (
             <div key={label} className="rounded-lg border border-border bg-card p-4">
@@ -302,7 +317,7 @@ export function AttemptDetailPage({ attemptId: rawId }: { attemptId: string }) {
                 {subtest.items.length === 0 ? (
                   <EmptyState title="Sin ítems" description="Este subtest no tiene ítems para mostrar." />
                 ) : (
-                  subtest.items.map((item) => <ItemCard key={item.itemId} item={item} showKey={finished} />)
+                  subtest.items.map((item) => <ItemCard key={item.itemId} item={item} showKey={finished && detail.correctnessApplies} />)
                 )}
               </TabsContent>
             ))}

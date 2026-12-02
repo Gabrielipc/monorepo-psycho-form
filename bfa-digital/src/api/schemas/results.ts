@@ -258,6 +258,8 @@ export const DetailedAttemptResultSchema = z
     incorrectCount: z.number().nullable().optional(),
     pendingReviewCount: z.number().nullable().optional(),
     requiresManualReview: z.boolean().nullable().optional(),
+    /** false cuando la estrategia no usa aciertos/errores (p. ej. MATRIZ_DIMENSIONAL). */
+    correctnessApplies: z.boolean().nullable().optional(),
     totalInterpretation: TotalInterpretationSchema.nullable().optional(),
     dimensions: z.array(DimensionResultSchema),
     subtests: z.array(SubtestDetailedResponseSchema),
@@ -286,6 +288,7 @@ export const DetailedAttemptResultSchema = z
     incorrectCount: w.incorrectCount ?? null,
     pendingReviewCount: w.pendingReviewCount ?? null,
     requiresManualReview: w.requiresManualReview ?? null,
+    correctnessApplies: w.correctnessApplies ?? true,
     totalInterpretation: w.totalInterpretation ?? null,
     dimensions: w.dimensions,
     subtests: w.subtests,

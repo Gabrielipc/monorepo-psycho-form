@@ -5,6 +5,7 @@ import type {
 } from "../../../api/schemas/instruments";
 import { collectPendingImageUploads } from "./diff";
 import {
+  strategyUsesAnswerKeys,
   type ValidateDocumentStrategy,
   validateVersionDocument,
 } from "./schema";
@@ -223,6 +224,10 @@ export async function deepCheckVersionDocument(
     .filter(isActiveDraftNode)
     .sort((a, b) => a.order - b.order);
   const savedActiveSubtests = activeSubtests.filter((s) => s.id !== null);
+  const usesAnswerKeys = strategyUsesAnswerKeys(strategy?.strategyType);
+  // Estrategia sin clave (MATRIZ_DIMENSIONAL): la matriz opción–escala es obligatoria y las opciones
+  // sin fila suman 0 en lugar de ser un error.
+  const strictMatrix = strategy !== null && !usesAnswerKeys;
   const hasActiveScoringRules =
     savedActiveSubtests.length > 0 &&
     savedActiveSubtests.every((subtest) =>
@@ -409,7 +414,7 @@ export async function deepCheckVersionDocument(
       if (activeKey === null) {
         if (
           !alreadyMissingKey &&
-          (entry.responseType === "OPCION_MULTIPLE" ||
+          ((entry.responseType === "OPCION_MULTIPLE" && usesAnswerKeys) ||
             entry.responseType === "TEXTO_ABIERTO")
         ) {
           keysHaveError = true;
@@ -424,7 +429,9 @@ export async function deepCheckVersionDocument(
             subtestTab: "items",
           });
         }
-      } else {
+      } else if (usesAnswerKeys) {
+        // Una estrategia sin clave (MATRIZ_DIMENSIONAL) ignora las claves guardadas: ni su regla ni su
+        // revisión manual afectan la calificación, así que no se verifican.
         // En el backend (`ClaveRespuesta.reglaCalificacion` es @NotNull y `ClaveRespuestaLookupRepository`
         // filtra `r.activa = true` y `r.estado in PUBLICATION_CANDIDATE`, es decir distinto de RETIRADO),
         // una clave sin `ruleId` o ligada a una regla inactiva, retirada o inexistente en el subtest es
@@ -478,8 +485,9 @@ export async function deepCheckVersionDocument(
     push({
       category: "claves",
       status: "ok",
-      message:
-        manualReviewCount > 0
+      message: !usesAnswerKeys
+        ? `La estrategia «${strategy?.name ?? strategy?.code}» no usa claves de respuesta; se califica con la matriz opción–escala.`
+        : manualReviewCount > 0
           ? `Claves de respuesta utilizables (${manualReviewCount} ítem(s) con revisión manual).`
           : "Todos los ítems tienen clave de respuesta automática utilizable.",
       node: { kind: "subtest", subtestDraftId: activeSubtests[0]!.draftId },
@@ -578,6 +586,15 @@ export async function deepCheckVersionDocument(
     return rules.map((rule) => ({ subtest, rule }));
   });
 
+  if (strictMatrix && matrixRuleEntries.length === 0) {
+    push({
+      category: "escalas",
+      status: "error",
+      message: `La estrategia «${strategy.name ?? strategy.code}» requiere una matriz opción–escala: ningún subtest guardado tiene una regla OPCION_DIMENSION activa.`,
+      node: { kind: "dimensions" },
+    });
+  }
+
   if (matrixRuleEntries.length > 0) {
     if (!deps.fetchOptionScores) {
       const affectedSubtests = new Map<string, VersionDocument["subtests"][number]>();
@@ -634,7 +651,7 @@ export async function deepCheckVersionDocument(
           const subtestMatrixRules = (scoringRulesBySubtestId[subtest.id!] ?? []).filter(
             (rule) => isEligibleScoringRule(rule) && rule.ruleType === "OPCION_DIMENSION",
           );
-          if (subtestMatrixRules.length === 0) continue;
+          if (subtestMatrixRules.length === 0 && !strictMatrix) continue;
 
           const subtestLabel = subtest.name.trim() || subtest.code.trim() || subtest.draftId;
           const activeItems = [...subtest.items]
@@ -642,25 +659,46 @@ export async function deepCheckVersionDocument(
             .sort((a, b) => a.order - b.order);
 
           for (const entry of activeItems) {
-            if (!OPTION_RESPONSE_TYPES.has(entry.responseType)) continue;
+            const itemLabel = entry.code.trim() || entry.draftId;
+            if (!OPTION_RESPONSE_TYPES.has(entry.responseType)) {
+              if (strictMatrix) {
+                // MatrizDimensionalScoringStrategy.validateConfiguration: solo se califican ítems de opciones.
+                missingOptionScores += 1;
+                push({
+                  category: "escalas",
+                  status: "error",
+                  message: `El ítem «${itemLabel}» (${subtestLabel}) no se responde con opciones y no se puede calificar con la matriz opción–escala.`,
+                  node: { kind: "subtest", subtestDraftId: subtest.draftId },
+                  subtestTab: "scoring",
+                });
+              }
+              continue;
+            }
             // DimensionAccumulator.addKeyed solo usa matriz cuando !manualReview() && itemHasMatrix(item).
+            // MATRIZ_DIMENSIONAL ignora la revisión manual y siempre exige matriz.
             const activeKey =
               entry.answerKey !== null && isActiveDraftNode(entry.answerKey)
                 ? entry.answerKey
                 : null;
-            if (activeKey?.requiresManualReview) continue;
+            if (activeKey?.requiresManualReview && !strictMatrix) continue;
 
             const applicableRules = subtestMatrixRules.filter(
               (rule) => rule.itemId === null || rule.itemId === entry.id,
             );
-            if (applicableRules.length === 0) continue;
+            if (applicableRules.length === 0 && !strictMatrix) continue;
 
+            // Con MATRIZ_DIMENSIONAL solo cuentan las opciones activas en el servidor (OptionInfo::active).
             const itemOptionIds = new Set(
               entry.options
-                .filter((opt) => isActiveDraftNode(opt) && opt.id !== null)
+                .filter(
+                  (opt) =>
+                    isActiveDraftNode(opt) &&
+                    opt.id !== null &&
+                    (!strictMatrix || opt.persistedInactive !== true),
+                )
                 .map((opt) => opt.id!),
             );
-            if (itemOptionIds.size === 0) continue;
+            if (itemOptionIds.size === 0 && !strictMatrix) continue;
 
             // ScoringContextLoader descarta primero las filas inactivas o hacia escalas inactivas;
             // solo usa matriz el ítem al que le queda al menos una fila utilizable. Si no le queda
@@ -675,9 +713,25 @@ export async function deepCheckVersionDocument(
                 scoredOptionIds.add(row.optionId);
               }
             }
-            if (!itemHasConfiguredMatrix) continue;
+            if (!itemHasConfiguredMatrix) {
+              if (strictMatrix) {
+                // Igual que MatrizDimensionalScoringStrategy.validateConfiguration: el ítem debe tener
+                // al menos una opción activa con puntaje en la matriz.
+                missingOptionScores += 1;
+                push({
+                  category: "escalas",
+                  status: "error",
+                  message: `El ítem «${itemLabel}» (${subtestLabel}) no tiene ninguna opción activa con fila utilizable en la matriz opción–escala.`,
+                  node: { kind: "subtest", subtestDraftId: subtest.draftId },
+                  subtestTab: "scoring",
+                });
+              }
+              continue;
+            }
 
             itemsWithMatrixCount += 1;
+            // Con estrategia sin clave las opciones sin fila (p. ej. «Ninguna») suman 0: no es error.
+            if (strictMatrix) continue;
             const activeOptions = entry.options.filter(
               (opt) => isActiveDraftNode(opt) && opt.persistedInactive !== true,
             );
@@ -686,7 +740,6 @@ export async function deepCheckVersionDocument(
             );
             if (activeOptions.length > 0 && unscored.length > 0) {
               missingOptionScores += 1;
-              const itemLabel = entry.code.trim() || entry.draftId;
               const optionLabels = unscored
                 .map((opt) => opt.code.trim() || opt.draftId)
                 .join(", ");
@@ -707,7 +760,7 @@ export async function deepCheckVersionDocument(
             status: "ok",
             message:
               itemsWithMatrixCount > 0
-                ? "Matrices opción–escala verificadas con puntajes asignados."
+                ? `Matrices opción–escala verificadas con puntajes asignados${strictMatrix ? " (las opciones sin fila suman 0)" : ""}.`
                 : "Reglas de matriz opción–escala sin ítems asociados; la calificación usará la escala del subtest.",
             node: { kind: "dimensions" },
           });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateVersionDocument } from "../schema";
+import { KEYLESS_STRATEGY_TYPES, strategyUsesAnswerKeys, validateVersionDocument } from "../schema";
 import { nodeKeyOf, type DocumentAnswerKey, type VersionDocument } from "../types";
 import { createCleanDocument } from "./fixtures";
 
@@ -640,6 +640,80 @@ describe("validateVersionDocument", () => {
       const report = validateVersionDocument(createCleanDocument(), { strategy: claveSimple });
       expect(report.errors).toEqual([]);
       expect(report.canApprove).toBe(true);
+    });
+  });
+
+  describe("estrategias sin clave (MATRIZ_DIMENSIONAL)", () => {
+    const matriz = { code: "MATRIZ_DIMENSIONAL", strategyType: "MATRIZ_DIMENSIONAL", implemented: true };
+    const claveSimple = { code: "CLAVE_SIMPLE", strategyType: "CLAVE_SIMPLE", implemented: true };
+
+    it("strategyUsesAnswerKeys: solo las estrategias sin clave devuelven false", () => {
+      expect(KEYLESS_STRATEGY_TYPES.has("MATRIZ_DIMENSIONAL")).toBe(true);
+      expect(strategyUsesAnswerKeys("MATRIZ_DIMENSIONAL")).toBe(false);
+      expect(strategyUsesAnswerKeys("CLAVE_SIMPLE")).toBe(true);
+      expect(strategyUsesAnswerKeys("DESCONOCIDA")).toBe(true);
+      expect(strategyUsesAnswerKeys(null)).toBe(true);
+      expect(strategyUsesAnswerKeys(undefined)).toBe(true);
+    });
+
+    it("un OPCION_UNICA sin clave no emite MISSING_CORRECT_OPTION con MATRIZ_DIMENSIONAL", () => {
+      const doc = createCleanDocument();
+      doc.subtests[0]!.items[0]!.answerKey = null;
+      const report = validateVersionDocument(doc, { strategy: matriz });
+      const codes = report.errors.map((e) => e.code);
+      expect(codes).not.toContain("MISSING_CORRECT_OPTION");
+      expect(codes).not.toContain("MISSING_ANSWER_KEY");
+      expect(report.errors).toEqual([]);
+    });
+
+    it("VERDADERO_FALSO sin clave tampoco la exige con MATRIZ_DIMENSIONAL", () => {
+      const doc = createCleanDocument();
+      const item = doc.subtests[0]!.items[0]!;
+      item.responseType = "VERDADERO_FALSO";
+      item.answerKey = null;
+      expect(validateVersionDocument(doc, { strategy: matriz }).errors.map((e) => e.code)).not.toContain(
+        "MISSING_CORRECT_OPTION",
+      );
+    });
+
+    it("una clave activa inválida (ck_clave_tipo) se sigue reportando y bloquea guardar", () => {
+      const doc = createCleanDocument();
+      const key = doc.subtests[0]!.items[0]!.answerKey!;
+      key.correctOptionDraftId = null;
+      key.correctOptionId = null;
+      const problem = validateVersionDocument(doc, { strategy: matriz }).errors.find(
+        (e) => e.code === "MISSING_CORRECT_OPTION",
+      );
+      expect(problem?.blocksSave).toBe(true);
+    });
+
+    it("una clave heredada con códigos obsoletos no impide publicar con MATRIZ_DIMENSIONAL", () => {
+      const doc = createCleanDocument();
+      const item = doc.subtests[0]!.items[0]!;
+      item.responseType = "OPCION_MULTIPLE";
+      item.answerKey!.expectedText = "A,Z";
+      const codesFor = (strategy: typeof matriz) =>
+        validateVersionDocument(doc, { strategy }).errors.map((e) => e.code);
+      expect(codesFor(matriz)).not.toContain("ANSWER_KEY_UNKNOWN_OPTION_CODE");
+      expect(codesFor(claveSimple)).toContain("ANSWER_KEY_UNKNOWN_OPTION_CODE");
+    });
+
+    it("sin estrategia, con CLAVE_SIMPLE o con una desconocida sigue exigiendo opción correcta", () => {
+      const doc = createCleanDocument();
+      doc.subtests[0]!.items[0]!.answerKey = null;
+      expect(validateVersionDocument(doc).errors.map((e) => e.code)).toContain("MISSING_CORRECT_OPTION");
+      expect(validateVersionDocument(doc, { strategy: null }).errors.map((e) => e.code)).toContain(
+        "MISSING_CORRECT_OPTION",
+      );
+      expect(
+        validateVersionDocument(doc, {
+          strategy: { code: "X", strategyType: "LIKERT_ESCALA", implemented: true },
+        }).errors.map((e) => e.code),
+      ).toContain("MISSING_CORRECT_OPTION");
+      // Con CLAVE_SIMPLE ya se reporta MISSING_ANSWER_KEY (no se repite el problema del tipo).
+      expect(validateVersionDocument(doc, { strategy: claveSimple }).errors.map((e) => e.code)).toContain(
+        "MISSING_ANSWER_KEY",
+      );
     });
   });
 
