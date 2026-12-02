@@ -42,7 +42,22 @@ export const SessionWireSchema = z
   })
   .loose();
 
-export const SessionSchema = SessionWireSchema.transform((wire) => ({
+/**
+ * Conserva el texto original de las fechas programadas: `serverDateTime` normaliza a `Date` (milisegundos) y
+ * perdería la precisión del backend (microsegundos) al reenviar una fecha que el usuario no editó.
+ */
+function withRawSchedule(raw: unknown): unknown {
+  if (raw === null || typeof raw !== "object") return raw;
+  const record = raw as Record<string, unknown>;
+  return { ...record, inicioProgramadoRaw: record.inicioProgramado, finProgramadoRaw: record.finProgramado };
+}
+
+const SessionWithRawScheduleSchema = SessionWireSchema.extend({
+  inicioProgramadoRaw: z.string(),
+  finProgramadoRaw: z.string().nullish(),
+});
+
+export const SessionSchema = z.preprocess(withRawSchedule, SessionWithRawScheduleSchema).transform((wire) => ({
   id: wire.id,
   code: wire.codigoSesion,
   name: wire.nombreSesion,
@@ -50,6 +65,9 @@ export const SessionSchema = SessionWireSchema.transform((wire) => ({
   status: wire.estado,
   scheduledStart: wire.inicioProgramado,
   ...(wire.finProgramado != null ? { scheduledEnd: wire.finProgramado } : {}),
+  /** Valores tal como los envió el backend; solo para reenviarlos intactos al editar. */
+  scheduledStartRaw: wire.inicioProgramadoRaw,
+  ...(wire.finProgramadoRaw != null ? { scheduledEndRaw: wire.finProgramadoRaw } : {}),
   ...(wire.inicioReal != null ? { actualStart: wire.inicioReal } : {}),
   ...(wire.finReal != null ? { actualEnd: wire.finReal } : {}),
   ...(wire.ubicacion != null ? { location: wire.ubicacion } : {}),
@@ -215,6 +233,17 @@ export interface CreateSessionRequest {
   scheduledEnd?: string;
   location?: string;
 }
+
+export const UpdateSessionRequestSchema = z.object({
+  code: z.string().trim().min(1),
+  name: z.string().trim().min(1),
+  description: z.string().nullable(),
+  scheduledStart: z.string().min(1),
+  scheduledEnd: z.string().nullable(),
+  location: z.string().nullable(),
+});
+
+export type UpdateSessionRequest = z.output<typeof UpdateSessionRequestSchema>;
 
 export interface PauseSessionInput {
   motivo?: string;

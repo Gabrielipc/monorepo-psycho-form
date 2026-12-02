@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Check, Minus, Plus, Search, Shield, UserCheck, UserMinus, Users } from "lucide-react";
+import { AlertTriangle, Check, Minus, Pencil, Plus, Search, Shield, UserCheck, UserMinus, Users } from "lucide-react";
 import { toast } from "sonner";
 import type { CreateUserFormValues, UserPermissionRow } from "../../../api/schemas/admin";
 import { Alert, AlertDescription, AlertTitle } from "../../../app/components/ui/alert";
@@ -27,6 +27,7 @@ import {
   useCreateUser,
   useRemoveUserRole,
   useSetUserStatus,
+  useUpdateUser,
 } from "../mutations";
 import { ADMIN_PERMISSIONS } from "../permissions";
 import { permissionMatrixQuery, rolesListQuery } from "../queries";
@@ -55,7 +56,8 @@ export function UsersPage() {
   const [statusFilter, setStatusFilter] = useState<string>(ALL);
   const [roleFilter, setRoleFilter] = useState<string>(ALL);
   const [page, setPage] = useState(1);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<UserPermissionRow | null>(null);
   const [rolesDialogUserId, setRolesDialogUserId] = useState<string | null>(null);
   const [selfDeactivateWarning, setSelfDeactivateWarning] = useState<string | null>(null);
 
@@ -66,6 +68,7 @@ export function UsersPage() {
   });
 
   const createUserMutation = useCreateUser();
+  const updateUserMutation = useUpdateUser();
   const setUserStatusMutation = useSetUserStatus();
   const assignRoleMutation = useAssignUserRole();
   const removeRoleMutation = useRemoveUserRole();
@@ -163,6 +166,28 @@ export function UsersPage() {
 
     if (!scope.isCurrent()) return;
     toast.success(`Usuario ${created.fullName} (@${created.username}) registrado.`);
+  };
+
+  const handleUpdateUser = async (values: CreateUserFormValues) => {
+    if (!editingUser) return;
+    const scope = captureAccountScope();
+    try {
+      const updated = await updateUserMutation.mutateAsync({
+        userId: editingUser.userId,
+        username: values.username.trim(),
+        email: values.email.trim(),
+        fullName: values.fullName.trim(),
+        ...(values.password !== "" ? { secret: createSecretHandle(values.password) } : {}),
+      });
+      if (!scope.isCurrent()) return;
+      toast.success(`Usuario ${updated.fullName} (@${updated.username}) actualizado.`);
+    } catch (error) {
+      if (isAccountChangedError(error) || !scope.isCurrent()) return;
+      if (!isForbidden(error)) {
+        toast.error(errorMessage(error, "No se pudo actualizar el usuario."));
+      }
+      throw error;
+    }
   };
 
   const handleToggleStatus = async (user: UserPermissionRow) => {
@@ -314,6 +339,21 @@ export function UsersPage() {
 
         return (
           <div className="inline-flex items-center justify-end gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={`Editar usuario ${row.username}`}
+              title="Editar"
+              onClick={() => {
+                setSelfDeactivateWarning(null);
+                setEditingUser(row);
+                setFormOpen(true);
+              }}
+            >
+              <Pencil className="size-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Editar</span>
+            </Button>
             {!canReadRoles ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -360,7 +400,13 @@ export function UsersPage() {
         renderBreadcrumbLink={renderAppBreadcrumbLink}
         actions={
           canCreate ? (
-            <Button type="button" onClick={() => setCreateOpen(true)}>
+            <Button
+              type="button"
+              onClick={() => {
+                setEditingUser(null);
+                setFormOpen(true);
+              }}
+            >
               <Plus className="size-4" aria-hidden="true" />
               Nuevo usuario
             </Button>
@@ -422,7 +468,14 @@ export function UsersPage() {
                   description="Todavía no hay cuentas de personal registradas en el sistema."
                   action={
                     canCreate ? (
-                      <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          setEditingUser(null);
+                          setFormOpen(true);
+                        }}
+                      >
                         Nuevo usuario
                       </Button>
                     ) : undefined
@@ -572,14 +625,18 @@ export function UsersPage() {
         </TabsContent>
       </Tabs>
 
-      {(canCreate || createOpen) && (
+      {(canCreate || canUpdate || formOpen) && (
         <UserFormDialog
-          open={createOpen}
-          onOpenChange={setCreateOpen}
+          open={formOpen}
+          onOpenChange={(next) => {
+            setFormOpen(next);
+            if (!next) setEditingUser(null);
+          }}
+          user={editingUser}
           roles={roles}
           canAssignRole={canUpdate && canReadRoles}
           rolesUnavailable={rolesQuery.isError}
-          onSubmit={handleCreateUser}
+          onSubmit={editingUser ? handleUpdateUser : handleCreateUser}
         />
       )}
 

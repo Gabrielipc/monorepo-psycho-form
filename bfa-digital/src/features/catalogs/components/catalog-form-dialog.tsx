@@ -33,24 +33,44 @@ interface CatalogFormDialogProps {
   onOpenChange: (open: boolean) => void;
   definition: CatalogFormDefinition;
   careers?: CatalogCareerSource;
+  /** Si se pasa, el diálogo abre en modo edición precargado con los valores del registro. */
+  initialValues?: CatalogFormValues;
+  /** Clave para remontar el formulario al cambiar de registro en edición. */
+  itemKey?: string | number;
   /** Debe rechazar si falla: el diálogo queda abierto para corregir y reintentar. */
   onSubmit: (values: CatalogFormValues) => Promise<void>;
 }
 
-export function CatalogFormDialog({ open, onOpenChange, definition, careers, onSubmit }: CatalogFormDialogProps) {
+export function CatalogFormDialog({
+  open,
+  onOpenChange,
+  definition,
+  careers,
+  initialValues,
+  itemKey,
+  onSubmit,
+}: CatalogFormDialogProps) {
   const [submitting, setSubmitting] = useState(false);
+  const isEditing = initialValues !== undefined;
+  const formKey = itemKey ?? (isEditing ? `edit-${JSON.stringify(initialValues)}` : "create");
 
   return (
     <Dialog open={open} onOpenChange={(next) => (submitting ? undefined : onOpenChange(next))}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{definition.newLabel}</DialogTitle>
-          <DialogDescription>Complete los datos. Los campos con * son obligatorios.</DialogDescription>
+          <DialogTitle>{isEditing ? `Editar ${definition.singular}` : definition.newLabel}</DialogTitle>
+          <DialogDescription>
+            {isEditing
+              ? "Actualice los datos del registro. Los campos con * son obligatorios."
+              : "Complete los datos. Los campos con * son obligatorios."}
+          </DialogDescription>
         </DialogHeader>
-        {/* El formulario vive dentro del contenido: se desmonta al cerrar y reabre limpio. */}
+        {/* El formulario vive dentro del contenido: se desmonta al cerrar y al cambiar de registro. */}
         <CatalogForm
+          key={formKey}
           definition={definition}
           careers={careers}
+          defaultValues={initialValues ?? definition.defaultValues}
           submitting={submitting}
           onCancel={() => onOpenChange(false)}
           onSubmit={async (values) => {
@@ -73,15 +93,16 @@ export function CatalogFormDialog({ open, onOpenChange, definition, careers, onS
 interface CatalogFormProps {
   definition: CatalogFormDefinition;
   careers?: CatalogCareerSource;
+  defaultValues: CatalogFormValues;
   submitting: boolean;
   onCancel: () => void;
   onSubmit: (values: CatalogFormValues) => Promise<void>;
 }
 
-function CatalogForm({ definition, careers, submitting, onCancel, onSubmit }: CatalogFormProps) {
+function CatalogForm({ definition, careers, defaultValues, submitting, onCancel, onSubmit }: CatalogFormProps) {
   const form = useForm<CatalogFormValues>({
     resolver: zodResolver(definition.schema),
-    defaultValues: definition.defaultValues,
+    defaultValues,
   });
 
   return (
@@ -115,7 +136,7 @@ function CatalogForm({ definition, careers, submitting, onCancel, onSubmit }: Ca
                       value={typeof field.value === "number" ? String(field.value) : ""}
                       onValueChange={(value) => field.onChange(value === "" ? undefined : Number(value))}
                       options={(careers?.items ?? [])
-                        .filter((career) => career.status === "ACTIVO")
+                        .filter((career) => career.status === "ACTIVO" || career.id === defaultValues.careerId)
                         .map((career) => ({ value: String(career.id), label: career.name, description: career.code }))}
                       placeholder={careers?.isLoading ? "Cargando carreras…" : "Seleccione una carrera"}
                       searchPlaceholder="Buscar carrera…"

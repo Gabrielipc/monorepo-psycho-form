@@ -28,7 +28,7 @@ class UserManagementServiceTest {
     private final RolPermisoRepository rolPermisos = Mockito.mock(RolPermisoRepository.class);
     private final PasswordEncoder passwordEncoder = Mockito.mock(PasswordEncoder.class);
     private final UserManagementService service = new UserManagementService(usuarios, roles, permisos, usuarioRoles,
-            rolPermisos, passwordEncoder, Clock.systemUTC());
+            rolPermisos, passwordEncoder, Mockito.mock(com.uam.psychoform.audit.service.AuditLogService.class), Clock.systemUTC());
 
     @Test
     void permissionMatrixReturnsEffectivePermissionsByUserRoles() {

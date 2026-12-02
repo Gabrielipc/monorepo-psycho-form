@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Eye, Plus, Search, Settings2 } from "lucide-react";
+import { Eye, Pencil, Plus, Search, Settings2 } from "lucide-react";
 
 import type { Session } from "../../../api/schemas/sessions";
 import { Button } from "../../../app/components/ui/button";
@@ -21,6 +21,9 @@ import { StatusBadge } from "../../../app/components/ui/status-badge";
 import { useCanCreateSessions } from "../detail/model";
 import { formatDateTime, localDayOf } from "../detail/format";
 import { sessionListQuery } from "../queries";
+import { EditSessionDialog } from "./EditSessionDialog";
+
+const EDITABLE_SESSION_STATUSES = new Set<Session["status"]>(["PROGRAMADA", "ABIERTA", "PAUSADA"]);
 
 type StatusFilter = "ALL" | Exclude<Session["status"], "DESCONOCIDO">;
 
@@ -78,6 +81,7 @@ export function SessionsListPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [version, setVersion] = useState("ALL");
+  const [editingSession, setEditingSession] = useState<Session | null>(null);
 
   const sessions = useMemo(
     () =>
@@ -149,6 +153,21 @@ export function SessionsListPage() {
       className: "text-right",
       cell: (session) => (
         <div className="flex items-center justify-end gap-1">
+          {canCreate && EDITABLE_SESSION_STATUSES.has(session.status) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Editar sesión ${session.code}`}
+              title="Editar"
+              onClick={(event) => {
+                event.stopPropagation();
+                setEditingSession(session);
+              }}
+            >
+              <Pencil className="size-4" aria-hidden="true" />
+            </Button>
+          )}
           <Button asChild variant="ghost" size="sm">
             <Link
               to="/app/sesiones/$id"
@@ -289,6 +308,15 @@ export function SessionsListPage() {
           </>
         }
       />
+
+      {canCreate && (
+        <EditSessionDialog
+          session={editingSession}
+          onOpenChange={(open) => {
+            if (!open) setEditingSession(null);
+          }}
+        />
+      )}
     </div>
   );
 }

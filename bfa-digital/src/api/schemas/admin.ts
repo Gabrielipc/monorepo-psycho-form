@@ -162,28 +162,34 @@ export const PASSWORD_RULES: readonly PasswordRule[] = [
   { id: "special", label: "Al menos un carácter especial", test: (v) => /[^A-Za-z0-9]/.test(v) },
 ];
 
+const UserBaseFields = {
+  username: z
+    .string()
+    .trim()
+    .min(1, "El nombre de usuario es requerido.")
+    .max(80, "Máximo 80 caracteres.")
+    .regex(/^\S+$/, "El nombre de usuario no puede contener espacios."),
+  fullName: z.string().trim().min(1, "El nombre completo es requerido.").max(150, "Máximo 150 caracteres."),
+  email: z
+    .string()
+    .trim()
+    .min(1, "El correo electrónico es requerido.")
+    .email("Ingrese un correo electrónico válido.")
+    .max(150, "Máximo 150 caracteres."),
+};
+
+const StrongPasswordSchema = z
+  .string()
+  .min(8, "La contraseña debe tener al menos 8 caracteres.")
+  .refine((v) => /[A-Z]/.test(v), "Incluye al menos una letra mayúscula.")
+  .refine((v) => /[a-z]/.test(v), "Incluye al menos una letra minúscula.")
+  .refine((v) => /\d/.test(v), "Incluye al menos un número.")
+  .refine((v) => /[^A-Za-z0-9]/.test(v), "Incluye al menos un carácter especial.");
+
 export const CreateUserFormSchema = z
   .object({
-    username: z
-      .string()
-      .trim()
-      .min(1, "El nombre de usuario es requerido.")
-      .max(80, "Máximo 80 caracteres.")
-      .regex(/^\S+$/, "El nombre de usuario no puede contener espacios."),
-    fullName: z.string().trim().min(1, "El nombre completo es requerido.").max(150, "Máximo 150 caracteres."),
-    email: z
-      .string()
-      .trim()
-      .min(1, "El correo electrónico es requerido.")
-      .email("Ingrese un correo electrónico válido.")
-      .max(150, "Máximo 150 caracteres."),
-    password: z
-      .string()
-      .min(8, "La contraseña debe tener al menos 8 caracteres.")
-      .refine((v) => /[A-Z]/.test(v), "Incluye al menos una letra mayúscula.")
-      .refine((v) => /[a-z]/.test(v), "Incluye al menos una letra minúscula.")
-      .refine((v) => /\d/.test(v), "Incluye al menos un número.")
-      .refine((v) => /[^A-Za-z0-9]/.test(v), "Incluye al menos un carácter especial."),
+    ...UserBaseFields,
+    password: StrongPasswordSchema,
     confirmPassword: z.string().min(1, "Confirme la contraseña inicial."),
     roleId: z.number().int().positive().optional(),
   })
@@ -193,3 +199,34 @@ export const CreateUserFormSchema = z
   });
 
 export type CreateUserFormValues = z.output<typeof CreateUserFormSchema>;
+
+export const UpdateUserInputSchema = z.object({
+  ...UserBaseFields,
+  password: z.string().optional(),
+});
+export type UpdateUserInput = z.output<typeof UpdateUserInputSchema>;
+
+export const UpdateUserFormSchema = z
+  .object({
+    ...UserBaseFields,
+    password: z.string(),
+    confirmPassword: z.string(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.password === "" && data.confirmPassword === "") return;
+    const pwResult = StrongPasswordSchema.safeParse(data.password);
+    if (!pwResult.success) {
+      for (const issue of pwResult.error.issues) {
+        ctx.addIssue({ ...issue, path: ["password"] });
+      }
+    }
+    if (data.password !== data.confirmPassword) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Las contraseñas no coinciden.",
+        path: ["confirmPassword"],
+      });
+    }
+  });
+
+export type UpdateUserFormValues = z.output<typeof UpdateUserFormSchema>;

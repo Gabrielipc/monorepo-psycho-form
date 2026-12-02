@@ -24,6 +24,7 @@ import {
   replaceSessionSubtests,
   resumeSession,
   revokeAssignment,
+  updateSession,
 } from "./sessions";
 
 const API = "http://localhost:8080";
@@ -64,6 +65,8 @@ describe("endpoints de sesiones", () => {
         status: "PROGRAMADA",
         scheduledStart: "2026-11-24T09:00:00.000Z",
         scheduledEnd: "2026-11-24T12:00:00.000Z",
+        scheduledStartRaw: "2026-11-24T09:00:00",
+        scheduledEndRaw: "2026-11-24T12:00:00",
         location: "Laboratorio 2",
         versionTestId: 10,
       },
@@ -73,6 +76,7 @@ describe("endpoints de sesiones", () => {
         name: "Evaluación Vespertina",
         status: "PAUSADA",
         scheduledStart: "2026-11-24T14:00:00.000Z",
+        scheduledStartRaw: "2026-11-24T14:00:00",
         actualStart: "2026-11-24T14:02:00.000Z",
         versionTestId: 10,
         pausedAt: "2026-11-24T14:25:00.000Z",
@@ -159,6 +163,52 @@ describe("endpoints de sesiones", () => {
     expect(sentBody).toEqual(payload);
     expect(result.id).toBe(1);
     expect(result.status).toBe("PROGRAMADA");
+  });
+
+  it("updateSession envía PUT /sesiones/{id} con null explícito en opcionales vacíos y devuelve Session", async () => {
+    let seenMethod = "";
+    let seenPath = "";
+    let sentBody: unknown;
+    server.use(
+      http.put(`${API}/sesiones/:id`, async ({ request }) => {
+        seenMethod = request.method;
+        seenPath = new URL(request.url).pathname;
+        sentBody = await request.json();
+        return ok({
+          ...sessionsFixture[0],
+          codigoSesion: "SES-2026-01-ED",
+          nombreSesion: "Evaluación Editada",
+          descripcion: null,
+          finProgramado: null,
+          ubicacion: null,
+        });
+      }),
+    );
+
+    const result = await updateSession(1, {
+      code: " SES-2026-01-ED ",
+      name: " Evaluación Editada ",
+      description: "   ",
+      scheduledStart: "2026-11-24T10:00:00",
+      scheduledEnd: null,
+      location: "",
+    });
+
+    expect(seenMethod).toBe("PUT");
+    expect(seenPath).toBe("/sesiones/1");
+    expect(sentBody).toEqual({
+      code: "SES-2026-01-ED",
+      name: "Evaluación Editada",
+      description: null,
+      scheduledStart: "2026-11-24T10:00:00",
+      scheduledEnd: null,
+      location: null,
+    });
+    expect(result.code).toBe("SES-2026-01-ED");
+    expect(result.name).toBe("Evaluación Editada");
+    expect(result.description).toBeUndefined();
+    expect(result.scheduledEnd).toBeUndefined();
+    expect(result.location).toBeUndefined();
   });
 
   it("openSession, closeSession y cancelSession transicionan la sesión", async () => {

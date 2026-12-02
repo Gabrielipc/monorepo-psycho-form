@@ -17,7 +17,10 @@ import {
   type PermissionMatrix,
   type Role,
   type SearchResult,
+  type UpdateUserInput,
 } from "../schemas/admin";
+
+export type { UpdateUserInput };
 
 export interface CreateUserInput {
   username: string;
@@ -46,6 +49,17 @@ export async function getPermissionMatrix(): Promise<PermissionMatrix> {
 export async function createUser(input: CreateUserInput): Promise<AdminUser> {
   const res = await staffClient.post<ApiEnvelope<unknown>>("/users", input);
   return parseOrThrow(AdminUserSchema, unwrap(res), "POST /users");
+}
+
+export async function updateUser(id: string, input: UpdateUserInput): Promise<AdminUser> {
+  const payload = {
+    username: input.username.trim(),
+    email: input.email.trim(),
+    fullName: input.fullName.trim(),
+    ...(input.password !== undefined && input.password !== "" ? { password: input.password } : {}),
+  };
+  const res = await staffClient.put<ApiEnvelope<unknown>>(`/users/${id}`, payload);
+  return parseOrThrow(AdminUserSchema, unwrap(res), `PUT /users/${id}`);
 }
 
 export async function setUserStatus(id: string, status: UserStatusInput): Promise<AdminUser> {

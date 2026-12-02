@@ -13,12 +13,14 @@ import {
   replaceSessionSubtests,
   resumeSession,
   revokeAssignment,
+  updateSession,
 } from "../../api/endpoints/sessions";
 import type {
   CreateSessionRequest,
   RecordIncidenceRequest,
   Session,
   SessionSubtestRequest,
+  UpdateSessionRequest,
 } from "../../api/schemas/sessions";
 import { createAccountScopedMutation, isScopeCurrent } from "../accountScopedMutation";
 import { sessionKeys } from "./queries";
@@ -81,6 +83,24 @@ export function useCreateSession() {
     },
     onSuccess: (_data, _vars, context) => {
       if (isScopeCurrent(context)) void qc.invalidateQueries({ queryKey: sessionKeys.list() });
+    },
+  });
+}
+
+export function useUpdateSession() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: [...sessionKeys.all, "update"],
+    onMutate: scoped.onMutate,
+    mutationFn: ({ sessionId, input }: { sessionId: number; input: UpdateSessionRequest }, ctx) => {
+      scoped.guard(ctx);
+      return updateSession(sessionId, input);
+    },
+    onSuccess: (session, { sessionId }, context) => {
+      if (!isScopeCurrent(context)) return;
+      qc.setQueryData(sessionKeys.detail(sessionId), session);
+      void qc.invalidateQueries({ queryKey: sessionKeys.detail(sessionId) });
+      void qc.invalidateQueries({ queryKey: sessionKeys.list() });
     },
   });
 }

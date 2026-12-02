@@ -20,6 +20,7 @@ import {
   type SessionPause,
   type SessionSubtest,
   type SessionSubtestRequest,
+  type UpdateSessionRequest,
 } from "../schemas/sessions";
 
 const VoidDataSchema = z.null().nullish();
@@ -43,6 +44,22 @@ export async function getSession(sessionId: number): Promise<Session> {
 export async function createSession(input: CreateSessionRequest): Promise<Session> {
   const res = await staffClient.post<ApiEnvelope<unknown>>("/sesiones", input);
   return parseOrThrow(SessionSchema, unwrap(res), "POST /sesiones");
+}
+
+export async function updateSession(sessionId: number, input: UpdateSessionRequest): Promise<Session> {
+  const description = input.description?.trim();
+  const scheduledEnd = input.scheduledEnd?.trim();
+  const location = input.location?.trim();
+  const payload: UpdateSessionRequest = {
+    code: input.code.trim(),
+    name: input.name.trim(),
+    description: description ? description : null,
+    scheduledStart: input.scheduledStart,
+    scheduledEnd: scheduledEnd ? scheduledEnd : null,
+    location: location ? location : null,
+  };
+  const res = await staffClient.put<ApiEnvelope<unknown>>(`/sesiones/${sessionId}`, payload);
+  return parseOrThrow(SessionSchema, unwrap(res), `PUT /sesiones/${sessionId}`);
 }
 
 export async function openSession(sessionId: number): Promise<Session> {

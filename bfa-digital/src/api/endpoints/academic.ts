@@ -90,12 +90,28 @@ export async function createSex(input: SexInput): Promise<Sex> {
   return parseOrThrow(SexSchema, unwrap(res), "POST /catalogos/sexos");
 }
 
+export async function updateSex(id: number, input: SexInput): Promise<Sex> {
+  const res = await staffClient.put<ApiEnvelope<unknown>>(`/catalogos/sexos/${id}`, {
+    codigo: input.code.trim(),
+    nombre: input.name.trim(),
+  });
+  return parseOrThrow(SexSchema, unwrap(res), `PUT /catalogos/sexos/${id}`);
+}
+
 export async function createCareer(input: CareerInput): Promise<Career> {
   const res = await staffClient.post<ApiEnvelope<unknown>>("/catalogos/carreras", {
     codigoCarrera: input.code.trim(),
     nombreCarrera: input.name.trim(),
   });
   return parseOrThrow(CareerSchema, unwrap(res), "POST /catalogos/carreras");
+}
+
+export async function updateCareer(id: number, input: CareerInput): Promise<Career> {
+  const res = await staffClient.put<ApiEnvelope<unknown>>(`/catalogos/carreras/${id}`, {
+    codigoCarrera: input.code.trim(),
+    nombreCarrera: input.name.trim(),
+  });
+  return parseOrThrow(CareerSchema, unwrap(res), `PUT /catalogos/carreras/${id}`);
 }
 
 export async function createCohort(input: CohortInput): Promise<Cohort> {
@@ -109,6 +125,17 @@ export async function createCohort(input: CohortInput): Promise<Cohort> {
   return parseOrThrow(CohortSchema, unwrap(res), "POST /catalogos/cohortes");
 }
 
+export async function updateCohort(id: number, input: CohortInput): Promise<Cohort> {
+  const period = input.period?.trim();
+  const res = await staffClient.put<ApiEnvelope<unknown>>(`/catalogos/cohortes/${id}`, {
+    codigoCohorte: input.code.trim(),
+    nombreCohorte: input.name.trim(),
+    anio: input.year ?? null,
+    periodo: period ? period : null,
+  });
+  return parseOrThrow(CohortSchema, unwrap(res), `PUT /catalogos/cohortes/${id}`);
+}
+
 export async function createAcademicGroup(input: AcademicGroupInput): Promise<AcademicGroup> {
   const name = input.name?.trim();
   const res = await staffClient.post<ApiEnvelope<unknown>>("/catalogos/grupos-academicos", {
@@ -117,6 +144,16 @@ export async function createAcademicGroup(input: AcademicGroupInput): Promise<Ac
     ...(input.careerId !== undefined ? { carrera: { id: input.careerId } } : {}),
   });
   return parseOrThrow(AcademicGroupSchema, unwrap(res), "POST /catalogos/grupos-academicos");
+}
+
+export async function updateAcademicGroup(id: number, input: AcademicGroupInput): Promise<AcademicGroup> {
+  const name = input.name?.trim();
+  const res = await staffClient.put<ApiEnvelope<unknown>>(`/catalogos/grupos-academicos/${id}`, {
+    codigoGrupo: input.code.trim(),
+    nombreGrupo: name ? name : null,
+    carrera: input.careerId !== undefined ? { id: input.careerId } : null,
+  });
+  return parseOrThrow(AcademicGroupSchema, unwrap(res), `PUT /catalogos/grupos-academicos/${id}`);
 }
 
 export async function deleteCatalogItem(type: CatalogType, id: number): Promise<void> {

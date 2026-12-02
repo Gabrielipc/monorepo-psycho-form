@@ -39,6 +39,13 @@ public class UserController {
                 request.username(), request.email(), request.fullName(), request.password(), EstadoGeneral.ACTIVO))));
     }
 
+    @PutMapping("/{id}")
+    @PreAuthorize(SecurityPermissions.USUARIO_MODIFICAR)
+    public ApiResponse<?> update(@PathVariable UUID id, @Valid @RequestBody UpdateUserRequest request) {
+        return ApiResponse.ok(UserDto.from(service.updateUser(id, new UserManagementService.UpdateUserCommand(
+                request.username(), request.email(), request.fullName(), request.password()))));
+    }
+
     @PatchMapping("/{id}/status")
     @PreAuthorize(SecurityPermissions.USUARIO_MODIFICAR)
     public ApiResponse<?> status(@PathVariable UUID id, @Valid @RequestBody StatusRequest request) {

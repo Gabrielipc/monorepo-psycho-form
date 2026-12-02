@@ -20,6 +20,10 @@ import {
   getParticipant,
   listCatalog,
   listParticipants,
+  updateAcademicGroup,
+  updateCareer,
+  updateCohort,
+  updateSex,
 } from "./academic";
 import participantsPageFixture from "../schemas/__fixtures__/academic/participants-page.json";
 import participantDetailFixture from "../schemas/__fixtures__/academic/participant-detail.json";
@@ -217,8 +221,8 @@ describe("academic endpoints — catálogos", () => {
       status: "ACTIVO",
     });
     expect(grupos).toEqual([
-      { id: 1, code: "PSI-A", name: "Grupo A", careerId: 1, status: "ACTIVO" },
-      { id: 2, code: "GEN-B", name: "GEN-B", careerId: undefined, status: "ACTIVO" },
+      { id: 1, code: "PSI-A", name: "Grupo A", storedName: "Grupo A", careerId: 1, status: "ACTIVO" },
+      { id: 2, code: "GEN-B", name: "GEN-B", storedName: undefined, careerId: undefined, status: "ACTIVO" },
     ]);
   });
 
@@ -273,6 +277,87 @@ describe("academic endpoints — catálogos", () => {
     expect(cohort.year).toBe(2026);
     expect(group.careerId).toBe(1);
     expect(deletedPath).toBe("/catalogos/carreras/1");
+  });
+
+  it("updateSex, updateCareer, updateCohort y updateAcademicGroup envían PUT con payload esperado (incluyendo null explícito al vaciar)", async () => {
+    const requests: Record<string, { method: string; url: string; body: unknown }> = {};
+
+    server.use(
+      http.put(`${API}/catalogos/sexos/:id`, async ({ params, request }) => {
+        requests.sexos = { method: request.method, url: new URL(request.url).pathname, body: await request.json() };
+        return HttpResponse.json({
+          success: true,
+          data: { id: Number(params.id), codigo: "F", nombre: "Femenino Editado", estado: "ACTIVO" },
+        });
+      }),
+      http.put(`${API}/catalogos/carreras/:id`, async ({ params, request }) => {
+        requests.carreras = { method: request.method, url: new URL(request.url).pathname, body: await request.json() };
+        return HttpResponse.json({
+          success: true,
+          data: { id: Number(params.id), codigoCarrera: "PSI", nombreCarrera: "Psicología Clínica", estado: "ACTIVO" },
+        });
+      }),
+      http.put(`${API}/catalogos/cohortes/:id`, async ({ params, request }) => {
+        requests.cohortes = { method: request.method, url: new URL(request.url).pathname, body: await request.json() };
+        return HttpResponse.json({
+          success: true,
+          data: {
+            id: Number(params.id),
+            codigoCohorte: "2026-1",
+            nombreCohorte: "Cohorte Editada",
+            anio: null,
+            periodo: null,
+            estado: "ACTIVO",
+          },
+        });
+      }),
+      http.put(`${API}/catalogos/grupos-academicos/:id`, async ({ params, request }) => {
+        requests.grupos = { method: request.method, url: new URL(request.url).pathname, body: await request.json() };
+        return HttpResponse.json({
+          success: true,
+          data: {
+            id: Number(params.id),
+            carreraId: 2,
+            codigoGrupo: "PSI-B",
+            nombreGrupo: null,
+            estado: "ACTIVO",
+          },
+        });
+      }),
+    );
+
+    const sex = await updateSex(1, { code: " F ", name: " Femenino Editado " });
+    const career = await updateCareer(1, { code: " PSI ", name: " Psicología Clínica " });
+    const cohort = await updateCohort(1, { code: " 2026-1 ", name: " Cohorte Editada ", period: "   " });
+    const group = await updateAcademicGroup(1, { code: " PSI-B ", name: " ", careerId: 2 });
+
+    expect(requests.sexos).toEqual({
+      method: "PUT",
+      url: "/catalogos/sexos/1",
+      body: { codigo: "F", nombre: "Femenino Editado" },
+    });
+    expect(requests.carreras).toEqual({
+      method: "PUT",
+      url: "/catalogos/carreras/1",
+      body: { codigoCarrera: "PSI", nombreCarrera: "Psicología Clínica" },
+    });
+    expect(requests.cohortes).toEqual({
+      method: "PUT",
+      url: "/catalogos/cohortes/1",
+      body: { codigoCohorte: "2026-1", nombreCohorte: "Cohorte Editada", anio: null, periodo: null },
+    });
+    expect(requests.grupos).toEqual({
+      method: "PUT",
+      url: "/catalogos/grupos-academicos/1",
+      body: { codigoGrupo: "PSI-B", nombreGrupo: null, carrera: { id: 2 } },
+    });
+
+    expect(sex.name).toBe("Femenino Editado");
+    expect(career.name).toBe("Psicología Clínica");
+    expect(cohort.year).toBeUndefined();
+    expect(cohort.period).toBeUndefined();
+    expect(group.careerId).toBe(2);
+    expect(group.name).toBe("PSI-B");
   });
 });
 

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { containsText } from "../../../test/collectStrings";
 import { server } from "../../../test/msw/server";
-import { createSecretHandle, useCreateUser } from "../mutations";
+import { createSecretHandle, useCreateUser, useUpdateUser } from "../mutations";
 import { API, clearStaffUser, ok, serverError, setStaffUser } from "./testUtils";
 
 const PASSWORD = "Segura2026!";
@@ -87,5 +87,38 @@ describe("useCreateUser — la contraseña no queda en el estado de la mutación
     const handle = createSecretHandle(PASSWORD);
     expect(handle.take()).toBe(PASSWORD);
     expect(() => handle.take()).toThrow(/ya fue consumido/);
+  });
+});
+
+describe("useUpdateUser — la contraseña opcional tampoco queda en MutationCache", () => {
+  it("éxito con nueva contraseña: no se retiene en MutationCache ni en el estado del observador", async () => {
+    setStaffUser({ permissions: ["USUARIO_MODIFICAR"], token: "token-a" });
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const hook = renderHook(() => useUpdateUser(), { wrapper });
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.put(`${API}/users/${USER.id}`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return ok(USER);
+      }),
+    );
+
+    await act(async () => {
+      await hook.result.current.mutateAsync({
+        userId: USER.id,
+        username: "lmendoza",
+        email: "l@uam.edu.ni",
+        fullName: "Laura",
+        secret: createSecretHandle(PASSWORD),
+      });
+    });
+
+    expect(body).toMatchObject({ password: PASSWORD });
+    await waitFor(() => expect(hook.result.current.status).toBe("idle"));
+    expect(containsText(hook.result.current, PASSWORD)).toBe(false);
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
   });
 });

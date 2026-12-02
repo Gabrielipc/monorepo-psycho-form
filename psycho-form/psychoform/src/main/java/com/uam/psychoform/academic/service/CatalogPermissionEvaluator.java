@@ -29,6 +29,10 @@ public class CatalogPermissionEvaluator {
         return hasPermission(authentication, resourceForService(service), "CREAR");
     }
 
+    public boolean canUpdate(Authentication authentication, Object service) {
+        return hasPermission(authentication, resourceForService(service), "MODIFICAR");
+    }
+
     public boolean canDelete(Authentication authentication, Object service) {
         return hasPermission(authentication, resourceForService(service), "ELIMINAR");
     }

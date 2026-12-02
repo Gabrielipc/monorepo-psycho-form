@@ -12,6 +12,9 @@ import jakarta.persistence.LockModeType;
 
 public interface SesionAplicacionRepository
         extends JpaRepository<SesionAplicacion, Long>, JpaSpecificationExecutor<SesionAplicacion> {
+
+    boolean existsByCodigoSesionAndIdNot(String codigoSesion, Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from SesionAplicacion s where s.id = :id")
     Optional<SesionAplicacion> findByIdForUpdate(Long id);

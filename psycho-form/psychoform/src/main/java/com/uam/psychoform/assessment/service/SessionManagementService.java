@@ -217,6 +217,39 @@ public class SessionManagementService {
 
     @Transactional
     @PreAuthorize(SecurityPermissions.SESION_CREAR)
+    public SesionAplicacion update(long id, UpdateSessionCommand command) {
+        SesionAplicacion session = sesiones.findByIdForUpdate(id)
+                .orElseThrow(() -> new EntityNotFoundException("Sesion no encontrada: " + id));
+        if (session.getEstado() == EstadoSesionAplicacion.CERRADA
+                || session.getEstado() == EstadoSesionAplicacion.CANCELADA) {
+            throw new IllegalStateException("No se puede editar una sesión en estado " + session.getEstado().name());
+        }
+        if (command.scheduledEnd() != null && !command.scheduledEnd().isAfter(command.scheduledStart())) {
+            throw new IllegalArgumentException("La fecha de fin debe ser posterior a la de inicio");
+        }
+        String code = command.code().trim();
+        if (sesiones.existsByCodigoSesionAndIdNot(code, id)) {
+            throw new IllegalStateException("Ya existe una sesión con el código " + code);
+        }
+        session.setCodigoSesion(code);
+        session.setNombreSesion(command.name().trim());
+        session.setDescripcion(blankToNull(command.description()));
+        session.setInicioProgramado(command.scheduledStart());
+        session.setFinProgramado(command.scheduledEnd());
+        session.setUbicacion(blankToNull(command.location()));
+        return sesiones.save(session);
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    @Transactional
+    @PreAuthorize(SecurityPermissions.SESION_CREAR)
     public List<SesionSubtest> replaceSubtests(long sessionId, List<SessionSubtestCommand> commands,
             boolean deleteOmitted) {
         validateSubtestCommands(commands);
@@ -317,6 +350,10 @@ public class SessionManagementService {
     }
 
     public record CreateSessionCommand(Long versionTestId, String code, String name, String description,
+            LocalDateTime scheduledStart, LocalDateTime scheduledEnd, String location) {
+    }
+
+    public record UpdateSessionCommand(String code, String name, String description,
             LocalDateTime scheduledStart, LocalDateTime scheduledEnd, String location) {
     }
 

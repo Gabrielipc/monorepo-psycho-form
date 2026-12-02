@@ -1,5 +1,8 @@
 package com.uam.psychoform.security.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.uam.psychoform.audit.service.AuditLogService;
 import com.uam.psychoform.security.model.*;
 import com.uam.psychoform.security.repository.*;
 import com.uam.psychoform.security.SecurityPermissions;
@@ -22,23 +25,27 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class UserManagementService {
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private final UsuarioRepository usuarios;
     private final RolRepository roles;
     private final PermissionRepository permisos;
     private final UsuarioRolRepository usuarioRoles;
     private final RolPermisoRepository rolPermisos;
     private final PasswordEncoder passwordEncoder;
+    private final AuditLogService audit;
     private final Clock clock;
 
     public UserManagementService(UsuarioRepository usuarios, RolRepository roles, PermissionRepository permisos,
             UsuarioRolRepository usuarioRoles, RolPermisoRepository rolPermisos, PasswordEncoder passwordEncoder,
-            Clock clock) {
+            AuditLogService audit, Clock clock) {
         this.usuarios = usuarios;
         this.roles = roles;
         this.permisos = permisos;
         this.usuarioRoles = usuarioRoles;
         this.rolPermisos = rolPermisos;
         this.passwordEncoder = passwordEncoder;
+        this.audit = audit;
         this.clock = clock;
     }
 
@@ -80,6 +87,51 @@ public class UserManagementService {
         usuario.setCreadoEn(now);
         usuario.setActualizadoEn(now);
         return usuarios.save(usuario);
+    }
+
+    @Transactional
+    @PreAuthorize(SecurityPermissions.USUARIO_MODIFICAR)
+    public Usuario updateUser(UUID id, UpdateUserCommand command) {
+        Usuario usuario = usuarios.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Usuario no encontrado: " + id));
+        String username = command.username().trim();
+        String email = command.email().trim();
+        String fullName = command.fullName().trim();
+        if (usuarios.existsByNombreUsuarioAndIdNot(username, id)) {
+            throw new IllegalStateException("Ya existe un usuario con el nombre de usuario " + username);
+        }
+        if (usuarios.existsByCorreoAndIdNot(email, id)) {
+            throw new IllegalStateException("Ya existe un usuario con el correo " + email);
+        }
+        String previousJson = auditJson(usuario.getNombreUsuario(), usuario.getCorreo(), usuario.getNombreCompleto(),
+                null);
+        usuario.setNombreUsuario(username);
+        usuario.setCorreo(email);
+        usuario.setNombreCompleto(fullName);
+        boolean passwordReset = command.password() != null && !command.password().isBlank();
+        if (passwordReset) {
+            usuario.setHashContrasena(passwordEncoder.encode(command.password()));
+        }
+        usuario.setActualizadoEn(LocalDateTime.now(clock));
+        Usuario saved = usuarios.save(usuario);
+        audit.recordTrusted(new AuditLogService.AuditEvent("USUARIO_ACTUALIZADO", "usuario", id.toString(),
+                previousJson, auditJson(username, email, fullName, passwordReset), null, null));
+        return saved;
+    }
+
+    private static String auditJson(String username, String email, String fullName, Boolean passwordReset) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("username", username);
+        values.put("email", email);
+        values.put("fullName", fullName);
+        if (passwordReset != null) {
+            values.put("passwordReset", passwordReset);
+        }
+        try {
+            return JSON.writeValueAsString(values);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("No se pudo serializar la auditoria", ex);
+        }
     }
 
     @Transactional
@@ -137,6 +189,9 @@ public class UserManagementService {
 
     public record CreateUserCommand(String username, String email, String fullName, String password,
             EstadoGeneral status) {
+    }
+
+    public record UpdateUserCommand(String username, String email, String fullName, String password) {
     }
 
     public record PermissionMatrix(List<String> permissionColumns, List<UserPermissionRow> users) {

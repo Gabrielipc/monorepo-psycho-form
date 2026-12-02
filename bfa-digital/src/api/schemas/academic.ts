@@ -129,6 +129,8 @@ export const AcademicGroupSchema = AcademicGroupWireSchema.transform((raw) => ({
   id: raw.id,
   code: raw.codigoGrupo,
   name: raw.nombreGrupo ?? raw.codigoGrupo,
+  /** Nombre persistido (`name` cae al código para mostrar); lo usa el formulario de edición. */
+  storedName: raw.nombreGrupo ?? undefined,
   careerId: raw.carreraId ?? raw.carrera?.id ?? undefined,
   status: raw.estado,
 }));

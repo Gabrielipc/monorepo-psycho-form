@@ -5,6 +5,10 @@ import {
   createCohort,
   createSex,
   deleteCatalogItem,
+  updateAcademicGroup,
+  updateCareer,
+  updateCohort,
+  updateSex,
 } from "../../api/endpoints/academic";
 import {
   AcademicGroupInputSchema,
@@ -43,6 +47,36 @@ export function useCreateCatalogItem(type: CatalogType) {
     mutationFn: (values: unknown, ctx) => {
       scoped.guard(ctx);
       return createCatalogItem(type, values);
+    },
+    onSuccess: (_data, _vars, context) =>
+      isScopeCurrent(context) ? qc.invalidateQueries({ queryKey: catalogKeys.list(type) }) : undefined,
+  });
+}
+
+/**
+ * Actualiza un elemento del catálogo re-validando `values` con el schema del tipo.
+ */
+export function updateCatalogItem(type: CatalogType, id: number, values: unknown): Promise<unknown> {
+  switch (type) {
+    case "sexos":
+      return updateSex(id, SexInputSchema.parse(values));
+    case "carreras":
+      return updateCareer(id, CareerInputSchema.parse(values));
+    case "cohortes":
+      return updateCohort(id, CohortInputSchema.parse(values));
+    case "grupos-academicos":
+      return updateAcademicGroup(id, AcademicGroupInputSchema.parse(values));
+  }
+}
+
+export function useUpdateCatalogItem(type: CatalogType) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: [...catalogKeys.type(type), "update"],
+    onMutate: scoped.onMutate,
+    mutationFn: ({ id, values }: { id: number; values: unknown }, ctx) => {
+      scoped.guard(ctx);
+      return updateCatalogItem(type, id, values);
     },
     onSuccess: (_data, _vars, context) =>
       isScopeCurrent(context) ? qc.invalidateQueries({ queryKey: catalogKeys.list(type) }) : undefined,

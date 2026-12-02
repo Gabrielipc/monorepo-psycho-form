@@ -1,5 +1,9 @@
 package com.uam.psychoform.academic.controller;
 
+import com.uam.psychoform.academic.dto.AcademicGroupUpdateRequest;
+import com.uam.psychoform.academic.dto.CareerUpdateRequest;
+import com.uam.psychoform.academic.dto.CohortUpdateRequest;
+import com.uam.psychoform.academic.dto.SexUpdateRequest;
 import com.uam.psychoform.academic.model.*;
 import com.uam.psychoform.academic.service.*;
 import com.uam.psychoform.security.model.EstadoGeneral;
@@ -7,6 +11,7 @@ import com.uam.psychoform.dto.ApiResponse;
 import com.uam.psychoform.dto.EntityView;
 import com.uam.psychoform.security.SecurityPermissions;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -58,6 +63,33 @@ public class CatalogController {
     public ApiResponse<?> createGroup(@RequestBody GrupoAcademico request) {
         request.setEstado(EstadoGeneral.ACTIVO);
         return ApiResponse.ok(EntityView.of(grupos.guardar(request)));
+    }
+
+    @PutMapping("/sexos/{id}")
+    @PreAuthorize(SecurityPermissions.CATALOGO_SEXO_MODIFICAR)
+    public ApiResponse<?> updateSex(@PathVariable Short id, @Valid @RequestBody SexUpdateRequest request) {
+        return ApiResponse.ok(EntityView.of(sexos.actualizar(id, request.codigo(), request.nombre())));
+    }
+
+    @PutMapping("/carreras/{id}")
+    @PreAuthorize(SecurityPermissions.CARRERA_MODIFICAR)
+    public ApiResponse<?> updateCareer(@PathVariable Short id, @Valid @RequestBody CareerUpdateRequest request) {
+        return ApiResponse.ok(EntityView.of(carreras.actualizar(id, request.codigoCarrera(), request.nombreCarrera())));
+    }
+
+    @PutMapping("/cohortes/{id}")
+    @PreAuthorize(SecurityPermissions.COHORTE_MODIFICAR)
+    public ApiResponse<?> updateCohort(@PathVariable Short id, @Valid @RequestBody CohortUpdateRequest request) {
+        return ApiResponse.ok(EntityView.of(cohortes.actualizar(
+                id, request.codigoCohorte(), request.nombreCohorte(), request.anio(), request.periodo())));
+    }
+
+    @PutMapping("/grupos-academicos/{id}")
+    @PreAuthorize(SecurityPermissions.GRUPO_ACADEMICO_MODIFICAR)
+    public ApiResponse<?> updateGroup(@PathVariable Short id, @Valid @RequestBody AcademicGroupUpdateRequest request) {
+        return ApiResponse.ok(EntityView.of(grupos.actualizar(
+                id, request.codigoGrupo(), request.nombreGrupo(),
+                request.carrera() == null ? null : request.carrera().id())));
     }
 
     @SuppressWarnings("unchecked")
