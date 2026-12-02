@@ -8,6 +8,7 @@ import { Button } from "../../../app/components/ui/button";
 import { DataTable, type DataTableColumn } from "../../../app/components/ui/data-table";
 import { EmptyState } from "../../../app/components/ui/empty-state";
 import { Input } from "../../../app/components/ui/input";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import {
   Select,
@@ -198,6 +199,8 @@ export function SessionsListPage() {
       <PageHeader
         title="Sesiones de aplicación"
         subtitle="Programa, abre y monitorea las sesiones de evaluación."
+        breadcrumbs={sectionBreadcrumbs("aplicacion", "Sesiones de aplicación")}
+        renderBreadcrumbLink={renderAppBreadcrumbLink}
         actions={newSessionButton}
       />
 

@@ -11,6 +11,7 @@ import { Checkbox } from "../../../app/components/ui/checkbox";
 import { ConfirmDialog, useConfirm } from "../../../app/components/ui/confirm-dialog";
 import { EmptyState } from "../../../app/components/ui/empty-state";
 import { Input } from "../../../app/components/ui/input";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { Skeleton } from "../../../app/components/ui/skeleton";
 import {
@@ -208,6 +209,8 @@ export function RolesPage() {
       <PageHeader
         title="Roles y permisos"
         subtitle="Matriz de permisos por rol. Marca o desmarca celdas y guarda los cambios de forma explícita."
+        breadcrumbs={sectionBreadcrumbs("administracion", "Roles y permisos")}
+        renderBreadcrumbLink={renderAppBreadcrumbLink}
         actions={
           canUpdate ? (
             <div className="flex flex-wrap items-center gap-2">

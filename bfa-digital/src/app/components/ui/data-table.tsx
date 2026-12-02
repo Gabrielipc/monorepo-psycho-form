@@ -26,6 +26,7 @@ export interface DataTableColumn<T> {
   cell: (row: T, index: number) => React.ReactNode;
   className?: string;
   headerClassName?: string;
+  sticky?: "right";
 }
 
 export interface DataTablePagination {
@@ -86,6 +87,20 @@ const SKELETON_WIDTH_CLASSES = ["w-3/4", "w-1/2", "w-2/3", "w-5/6", "w-2/5"];
 
 const PRIMARY_ROW_ACTION_CLASS =
   "inline-flex max-w-full cursor-pointer items-center rounded-sm text-left font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
+
+const STICKY_RIGHT_HEAD_CLASS =
+  "sticky right-0 z-20 bg-muted border-l border-border/60 shadow-[-6px_0_10px_-6px_rgba(0,0,0,0.08)]";
+
+const STICKY_RIGHT_CELL_CLASS =
+  "sticky right-0 z-10 bg-card group-hover/row:bg-muted border-l border-border/60 shadow-[-6px_0_10px_-6px_rgba(0,0,0,0.08)] transition-colors";
+
+function isStickyRightColumn<T>(
+  column: DataTableColumn<T>,
+  index: number,
+  total: number,
+): boolean {
+  return column.sticky === "right" || (column.id === "actions" && index === total - 1);
+}
 
 function isInteractiveRowTarget(
   target: EventTarget | null,
@@ -228,13 +243,14 @@ export function DataTable<T>({
         <Table>
           <TableHeader className="bg-muted/70 [&_tr]:border-b [&_tr]:border-border">
             <TableRow className="hover:bg-transparent">
-              {columns.map((column) => (
+              {columns.map((column, colIndex) => (
                 <TableHead
                   key={column.id}
                   className={cn(
                     "text-xs font-semibold text-muted-foreground",
                     DENSITY_HEAD_CLASSES[density],
                     column.headerClassName ?? column.className,
+                    isStickyRightColumn(column, colIndex, columns.length) && STICKY_RIGHT_HEAD_CLASS,
                   )}
                 >
                   {column.header}
@@ -260,6 +276,7 @@ export function DataTable<T>({
                         className={cn(
                           DENSITY_CELL_CLASSES[density],
                           column.className,
+                          isStickyRightColumn(column, colIndex, columns.length) && STICKY_RIGHT_CELL_CLASS,
                         )}
                       >
                         <Skeleton
@@ -299,13 +316,13 @@ export function DataTable<T>({
                           : undefined
                       }
                       className={cn(
-                        "border-border hover:bg-muted/40",
+                        "group/row border-border hover:bg-muted/40",
                         DENSITY_ROW_CLASSES[density],
                         onRowClick && "cursor-pointer",
                         rowClassName?.(row),
                       )}
                     >
-                      {columns.map((column) => {
+                      {columns.map((column, colIndex) => {
                         const cellContent = column.cell(row, rowIndex);
                         const isPrimaryColumn =
                           column.id === effectivePrimaryColumnId;
@@ -357,6 +374,7 @@ export function DataTable<T>({
                               "text-sm text-foreground",
                               DENSITY_CELL_CLASSES[density],
                               column.className,
+                              isStickyRightColumn(column, colIndex, columns.length) && STICKY_RIGHT_CELL_CLASS,
                             )}
                           >
                             {renderedCell}

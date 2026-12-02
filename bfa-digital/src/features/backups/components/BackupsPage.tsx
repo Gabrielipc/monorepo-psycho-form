@@ -18,6 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../..
 import { useConfirm } from "../../../app/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn } from "../../../app/components/ui/data-table";
 import { EmptyState } from "../../../app/components/ui/empty-state";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { captureAccountScope } from "../../../store/accountScope";
 import { PERMISSIONS } from "../../../store/permissions";
@@ -200,6 +201,8 @@ export function BackupsPage() {
       <PageHeader
         title="Respaldos y restauración"
         subtitle="Inventario real generado por el servidor, descarga segura y solicitudes auditadas."
+        breadcrumbs={sectionBreadcrumbs("administracion", "Respaldos y restauración")}
+        renderBreadcrumbLink={renderAppBreadcrumbLink}
         actions={
           canExport ? (
             <div className="flex flex-wrap items-center gap-2">

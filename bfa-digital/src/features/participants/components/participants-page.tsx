@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Plus, Search, UserMinus, Users } from "lucide-react";
+import { Pencil, Plus, Search, UserMinus, Users } from "lucide-react";
 import { toast } from "sonner";
 import type { Participant, ParticipantInput } from "../../../api/schemas/academic";
 import { Button } from "../../../app/components/ui/button";
@@ -9,6 +9,7 @@ import { useConfirm } from "../../../app/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn } from "../../../app/components/ui/data-table";
 import { EmptyState } from "../../../app/components/ui/empty-state";
 import { Input } from "../../../app/components/ui/input";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../app/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../app/components/ui/tooltip";
@@ -17,7 +18,7 @@ import { GeneralStatusBadge } from "../../catalogs/components/general-status-bad
 import { errorMessage, isForbidden } from "../../catalogs/error-message";
 import { useCatalog, type UseCatalogResult } from "../../catalogs/use-catalog";
 import type { CatalogType } from "../../../api/schemas/academic";
-import { useCreateParticipant, useDeactivateParticipant } from "../mutations";
+import { useCreateParticipant, useDeactivateParticipant, useUpdateParticipant } from "../mutations";
 import { PARTICIPANT_PERMISSIONS } from "../permissions";
 import { PARTICIPANT_PAGE_SIZE, participantListQuery } from "../queries";
 import { participantCatalogIds } from "../refs";
@@ -89,12 +90,14 @@ function catalogName(items: readonly { id?: number; name: string }[], id: number
 export function ParticipantsPage() {
   const confirm = useConfirm();
   const canCreate = useStaffAuth((s) => s.hasPermission(PARTICIPANT_PERMISSIONS.CREATE));
+  const canUpdate = useStaffAuth((s) => s.hasPermission(PARTICIPANT_PERMISSIONS.UPDATE));
   const canDeactivate = useStaffAuth((s) => s.hasPermission(PARTICIPANT_PERMISSIONS.DELETE));
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingParticipant, setEditingParticipant] = useState<Participant | null>(null);
 
   // La lista NO espera a los catálogos: cada consulta es independiente.
   const listQuery = useQuery(participantListQuery({ page: page - 1, size: PARTICIPANT_PAGE_SIZE }));
@@ -104,6 +107,7 @@ export function ParticipantsPage() {
   const groups = useCatalog("grupos-academicos");
 
   const createParticipant = useCreateParticipant();
+  const updateParticipant = useUpdateParticipant();
   const deactivateParticipant = useDeactivateParticipant();
 
   const hasActiveFilters = search.trim() !== "" || Object.values(filters).some((value) => value !== ALL);
@@ -126,7 +130,17 @@ export function ParticipantsPage() {
     setFilters(NO_FILTERS);
   };
 
-  const handleCreate = async (input: ParticipantInput) => {
+  const handleSave = async (input: ParticipantInput) => {
+    if (editingParticipant) {
+      try {
+        const updated = await updateParticipant.mutateAsync({ id: editingParticipant.id, input });
+        toast.success(`Participante ${updated.fullName} actualizado.`);
+      } catch (error) {
+        if (!isForbidden(error)) toast.error(errorMessage(error, "No se pudo actualizar el participante."));
+        throw error;
+      }
+      return;
+    }
     try {
       const created = await createParticipant.mutateAsync(input);
       toast.success(`Participante ${created.fullName} registrado.`);
@@ -168,23 +182,42 @@ export function ParticipantsPage() {
     { id: "group", header: "Grupo", cell: (row) => row.group?.name ?? catalogName(groups.items, row.groupId) ?? dash },
     { id: "status", header: "Estado", cell: (row) => <GeneralStatusBadge status={row.status} /> },
   ];
-  if (canDeactivate) {
+  if (canUpdate || canDeactivate) {
     columns.push({
       id: "actions",
       header: <span className="sr-only">Acciones</span>,
-      className: "w-12 text-right",
-      cell: (row) =>
-        row.status === "ACTIVO" ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={`Desactivar participante ${row.code}`}
-            onClick={() => void handleDeactivate(row)}
-          >
-            <UserMinus className="size-4" aria-hidden="true" />
-          </Button>
-        ) : null,
+      className: "w-24 text-right",
+      cell: (row) => (
+        <div className="flex items-center justify-end gap-1">
+          {canUpdate && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Editar participante ${row.code}`}
+              title="Editar"
+              onClick={() => {
+                setEditingParticipant(row);
+                setDialogOpen(true);
+              }}
+            >
+              <Pencil className="size-4" aria-hidden="true" />
+            </Button>
+          )}
+          {canDeactivate && row.status === "ACTIVO" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Desactivar participante ${row.code}`}
+              title="Desactivar"
+              onClick={() => void handleDeactivate(row)}
+            >
+              <UserMinus className="size-4" aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+      ),
     });
   }
 
@@ -195,9 +228,17 @@ export function ParticipantsPage() {
       <PageHeader
         title="Participantes"
         subtitle="Registro de participantes que pueden ser asignados a sesiones de evaluación."
+        breadcrumbs={sectionBreadcrumbs("aplicacion", "Participantes")}
+        renderBreadcrumbLink={renderAppBreadcrumbLink}
         actions={
           canCreate ? (
-            <Button type="button" onClick={() => setDialogOpen(true)}>
+            <Button
+              type="button"
+              onClick={() => {
+                setEditingParticipant(null);
+                setDialogOpen(true);
+              }}
+            >
               <Plus className="size-4" aria-hidden="true" />
               Registrar participante
             </Button>
@@ -307,12 +348,16 @@ export function ParticipantsPage() {
         }
       />
 
-      {(canCreate || dialogOpen) && (
+      {(canCreate || canUpdate || dialogOpen) && (
         <ParticipantFormDialog
           open={dialogOpen}
-          onOpenChange={setDialogOpen}
+          onOpenChange={(next) => {
+            setDialogOpen(next);
+            if (!next) setEditingParticipant(null);
+          }}
+          participant={editingParticipant}
           catalogs={{ sexes, careers, cohorts, groups }}
-          onSubmit={handleCreate}
+          onSubmit={handleSave}
         />
       )}
     </div>

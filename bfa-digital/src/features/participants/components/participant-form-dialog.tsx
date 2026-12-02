@@ -7,6 +7,7 @@ import {
   type AcademicGroup,
   type Career,
   type Cohort,
+  type Participant,
   type ParticipantInput,
   type Sex,
 } from "../../../api/schemas/academic";
@@ -35,29 +36,53 @@ interface ParticipantFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   catalogs: ParticipantFormCatalogs;
+  /** Si se pasa, el diálogo abre en modo edición precargado con los datos del participante. */
+  participant?: Participant | null;
   /** Debe rechazar si falla: el diálogo queda abierto para corregir y reintentar. */
   onSubmit: (input: ParticipantInput) => Promise<void>;
 }
 
 const EMPTY_VALUES: ParticipantInput = { code: "", firstNames: "", lastNames: "", birthDate: "" };
 
+function toInitialValues(participant: Participant | null | undefined): ParticipantInput {
+  if (!participant) return EMPTY_VALUES;
+  return {
+    code: participant.code,
+    firstNames: participant.firstNames,
+    lastNames: participant.lastNames,
+    birthDate: participant.birthDate ?? "",
+    sexId: participant.sex?.id ?? participant.sexId,
+    careerId: participant.career?.id ?? participant.careerId,
+    cohortId: participant.cohort?.id ?? participant.cohortId,
+    groupId: participant.group?.id ?? participant.groupId,
+  };
+}
+
 const toOptions = (items: readonly (Sex | Career | Cohort | AcademicGroup)[]): SearchableComboboxOption[] =>
   items
     .filter((item) => item.status === "ACTIVO")
     .map((item) => ({ value: String(item.id), label: item.name, description: item.code }));
 
-export function ParticipantFormDialog({ open, onOpenChange, catalogs, onSubmit }: ParticipantFormDialogProps) {
+export function ParticipantFormDialog({ open, onOpenChange, catalogs, participant, onSubmit }: ParticipantFormDialogProps) {
   const [submitting, setSubmitting] = useState(false);
+  const isEditing = Boolean(participant);
 
   return (
     <Dialog open={open} onOpenChange={(next) => (submitting ? undefined : onOpenChange(next))}>
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Registrar participante</DialogTitle>
-          <DialogDescription>Complete los datos del participante. Los campos con * son obligatorios.</DialogDescription>
+          <DialogTitle>{isEditing ? "Editar participante" : "Registrar participante"}</DialogTitle>
+          <DialogDescription>
+            {isEditing
+              ? "Actualice los datos del participante. Los campos con * son obligatorios."
+              : "Complete los datos del participante. Los campos con * son obligatorios."}
+          </DialogDescription>
         </DialogHeader>
         <ParticipantForm
+          key={participant?.id ?? "new"}
           catalogs={catalogs}
+          defaultValues={toInitialValues(participant)}
+          submitLabel={isEditing ? "Guardar cambios" : "Registrar"}
           submitting={submitting}
           onCancel={() => onOpenChange(false)}
           onSubmit={async (input) => {
@@ -79,6 +104,8 @@ export function ParticipantFormDialog({ open, onOpenChange, catalogs, onSubmit }
 
 interface ParticipantFormProps {
   catalogs: ParticipantFormCatalogs;
+  defaultValues: ParticipantInput;
+  submitLabel: string;
   submitting: boolean;
   onCancel: () => void;
   onSubmit: (input: ParticipantInput) => Promise<void>;
@@ -93,10 +120,10 @@ function RequiredMark() {
   );
 }
 
-function ParticipantForm({ catalogs, submitting, onCancel, onSubmit }: ParticipantFormProps) {
+function ParticipantForm({ catalogs, defaultValues, submitLabel, submitting, onCancel, onSubmit }: ParticipantFormProps) {
   const form = useForm<ParticipantInput>({
     resolver: zodResolver(ParticipantInputSchema),
-    defaultValues: EMPTY_VALUES,
+    defaultValues,
   });
   const selectedCareerId = useWatch({ control: form.control, name: "careerId" });
 
@@ -215,7 +242,7 @@ function ParticipantForm({ catalogs, submitting, onCancel, onSubmit }: Participa
           </Button>
           <Button type="submit" disabled={submitting}>
             {submitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-            Registrar
+            {submitLabel}
           </Button>
         </DialogFooter>
       </form>

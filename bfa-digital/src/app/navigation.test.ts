@@ -9,7 +9,16 @@ import {
 } from "lucide-react";
 import { PERMISSIONS } from "../store/permissions";
 import { ROUTE_PERMISSIONS } from "../store/routePermissions";
-import { isNavPathActive, NAV_GROUPS, visibleNavItems } from "./navigation";
+import {
+  findNavGroupBySlug,
+  isNavGroupActive,
+  isNavPathActive,
+  NAV_GROUPS,
+  navGroupTarget,
+  sectionBreadcrumbs,
+  sectionPath,
+  visibleNavItems,
+} from "./navigation";
 
 const allItems = NAV_GROUPS.flatMap((g) => g.items);
 const hasAny = (granted: string[]) => (required: readonly string[]) => required.some((p) => granted.includes(p));
@@ -57,5 +66,56 @@ describe("menú lateral — «Revisión manual» (sugerencia 6a)", () => {
     expect(isNavPathActive("/app/dashboard-resultados", "/app/dashboard")).toBe(false);
     expect(isNavPathActive("/app/dashboard-resultados", "/app/resultados")).toBe(false);
     expect(isNavPathActive("/app/sesiones-extra", "/app/sesiones")).toBe(false);
+  });
+});
+
+describe("secciones del menú", () => {
+  it("sectionPath y findNavGroupBySlug", () => {
+    expect(sectionPath("resultados")).toBe("/app/secciones/resultados");
+    expect(findNavGroupBySlug("resultados")?.group).toBe("Resultados");
+    expect(findNavGroupBySlug("no-existe")).toBeUndefined();
+  });
+
+  it("isNavGroupActive no colisiona entre General, Resultados y slugs ajenos", () => {
+    const general = findNavGroupBySlug("general")!;
+    const results = findNavGroupBySlug("resultados")!;
+    const catalogs = findNavGroupBySlug("catalogos")!;
+    expect(isNavGroupActive("/app/dashboard-resultados", results)).toBe(true);
+    expect(isNavGroupActive("/app/dashboard-resultados", general)).toBe(false);
+    expect(isNavGroupActive("/app/resultados/individual/1", results)).toBe(true);
+    expect(isNavGroupActive("/app/secciones/resultados", results)).toBe(true);
+    expect(isNavGroupActive("/app/secciones/resultados", general)).toBe(false);
+    expect(isNavGroupActive("/app/secciones/resultados", catalogs)).toBe(false);
+    expect(isNavGroupActive("/app/dashboard", general)).toBe(true);
+  });
+
+  it("navGroupTarget apunta al hub aunque haya un solo módulo, salvo en grupos directos", () => {
+    const results = findNavGroupBySlug("resultados")!;
+    expect(navGroupTarget([results.items[0]!], results)).toBe("/app/secciones/resultados");
+    expect(navGroupTarget(results.items, results)).toBe("/app/secciones/resultados");
+    const instruments = findNavGroupBySlug("instrumentos")!;
+    expect(navGroupTarget(instruments.items, instruments)).toBe("/app/secciones/instrumentos");
+    const general = findNavGroupBySlug("general")!;
+    expect(navGroupTarget(general.items, general)).toBe("/app/dashboard");
+  });
+
+  it("sectionBreadcrumbs construye Inicio > Sección > módulo y admite subpáginas", () => {
+    expect(sectionBreadcrumbs("catalogos", "Carreras")).toEqual([
+      { label: "Inicio", to: "/app/dashboard" },
+      { label: "Catálogos", to: "/app/secciones/catalogos" },
+      { label: "Carreras" },
+    ]);
+    expect(
+      sectionBreadcrumbs("aplicacion", { label: "Participantes", to: "/app/participantes" }, "Ana"),
+    ).toEqual([
+      { label: "Inicio", to: "/app/dashboard" },
+      { label: "Aplicación", to: "/app/secciones/aplicacion" },
+      { label: "Participantes", to: "/app/participantes" },
+      { label: "Ana" },
+    ]);
+    expect(sectionBreadcrumbs("general", "Inicio")).toEqual([
+      { label: "Inicio", to: "/app/dashboard" },
+      { label: "Inicio" },
+    ]);
   });
 });

@@ -7,6 +7,7 @@ import type { PendingReview } from "../../../api/schemas/results";
 import { Button } from "../../../app/components/ui/button";
 import { DataTable, type DataTableColumn } from "../../../app/components/ui/data-table";
 import { EmptyState } from "../../../app/components/ui/empty-state";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { InlineNotice } from "../components/InlineNotice";
 import { PendingServerSupportNotice } from "../components/PendingServerSupportNotice";
@@ -88,6 +89,8 @@ export function ReviewTrayPage() {
       <PageHeader
         title="Bandeja de revisión manual"
         subtitle="Respuestas abiertas o numéricas que requieren calificación humana."
+        breadcrumbs={sectionBreadcrumbs("resultados", "Revisión manual")}
+        renderBreadcrumbLink={renderAppBreadcrumbLink}
         actions={
           <Button type="button" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
             <RefreshCw className="size-4" aria-hidden="true" />

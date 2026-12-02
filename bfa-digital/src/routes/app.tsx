@@ -6,19 +6,11 @@ import { Brand } from "../app/components/brand";
 import {
   LogOut, Bell, Search, PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
-import { NAV_GROUPS, isNavPathActive, visibleNavItems } from "../app/navigation";
+import { NAV_GROUPS, isNavGroupActive, isNavPathExact, navGroupTarget, visibleNavItems } from "../app/navigation";
 import { Input } from "../app/components/ui/input";
 import { Avatar, AvatarFallback } from "../app/components/ui/avatar";
 import { Badge } from "../app/components/ui/badge";
 import { Button } from "../app/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "../app/components/ui/dropdown-menu";
 
 const SIDEBAR_COLLAPSED_KEY = "bfa.sidebarCollapsed";
 
@@ -126,12 +118,17 @@ function AppLayout() {
         }`}
       >
         <div
-          className={
-            sidebarCollapsed
-              ? "flex flex-col items-center gap-2 pt-1 pb-2"
-              : "flex items-center gap-2 px-1 pt-1 pb-2"
-          }
+          className={`group/brand relative flex items-center pt-1 pb-2 ${
+            sidebarCollapsed ? "justify-center" : "px-1"
+          }`}
         >
+          <div
+            className={`transition-opacity duration-150 ${
+              sidebarCollapsed ? "group-hover/brand:opacity-0 group-has-[:focus-visible]/brand:opacity-0 [@media(hover:none)]:opacity-0" : ""
+            }`}
+          >
+            <Brand compact={sidebarCollapsed} light />
+          </div>
           <Button
             type="button"
             variant="ghost"
@@ -141,116 +138,53 @@ function AppLayout() {
             aria-expanded={!sidebarCollapsed}
             aria-controls="app-sidebar"
             title={sidebarCollapsed ? "Expandir menú" : "Contraer menú"}
-            className="shrink-0 text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-white/10 focus-visible:border-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-foreground/70"
+            className={`shrink-0 h-9 w-9 text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-white/10 focus-visible:border-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-foreground/70 transition-opacity duration-150 ${
+              sidebarCollapsed
+                ? "absolute left-1/2 top-1 -translate-x-1/2 opacity-0 group-hover/brand:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                : "ml-auto"
+            }`}
           >
             {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
           </Button>
-          <Brand compact={sidebarCollapsed} light />
         </div>
         {/* Navegación en tarjeta blanca, como el menú de UAM Virtual */}
         <nav
           aria-label="Navegación principal"
           className={`flex-1 min-h-0 overflow-y-auto rounded-lg bg-sidebar-panel text-sidebar-panel-foreground shadow-md ${
-            sidebarCollapsed ? "p-1.5 space-y-2" : "p-2 space-y-4"
+            sidebarCollapsed ? "p-1.5 space-y-1" : "p-2 space-y-0.5"
           }`}
         >
           {NAV_GROUPS.map((g) => {
             const items = visibleNavItems(g.items, hasAnyPermission);
             if (!items.length) return null;
 
-            if (sidebarCollapsed) {
-              const GroupIcon = g.icon;
-              const isGroupActive = items.some((item) => isNavPathActive(pathname, item.to));
-
-              if (items.length === 1) {
-                const singleItem = items[0]!;
-                return (
-                  <Link
-                    key={g.group}
-                    to={singleItem.to}
-                    title={g.group}
-                    aria-label={g.group}
-                    activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground font-semibold" }}
-                    inactiveProps={{ className: "hover:bg-muted hover:text-foreground" }}
-                    className="h-9 w-full flex items-center justify-center rounded-md text-sm transition font-medium focus-visible:outline-2 focus-visible:outline-sidebar-ring"
-                  >
-                    <GroupIcon className="h-4 w-4 shrink-0" />
-                  </Link>
-                );
-              }
-
-              return (
-                <DropdownMenu key={g.group}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      title={g.group}
-                      aria-label={g.group}
-                      aria-current={isGroupActive ? "true" : undefined}
-                      className={`w-full focus-visible:outline-2 focus-visible:outline-sidebar-ring ${
-                        isGroupActive
-                          ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                          : "hover:bg-muted hover:text-foreground"
-                      }`}
-                    >
-                      <GroupIcon className="h-4 w-4 shrink-0" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent side="right" align="start" className="w-56">
-                    <DropdownMenuLabel className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">
-                      {g.group}
-                    </DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    {items.map((item) => {
-                      const ItemIcon = item.icon;
-                      const itemActive = isNavPathActive(pathname, item.to);
-                      return (
-                        <DropdownMenuItem key={item.to} asChild>
-                          <Link
-                            to={item.to}
-                            className={`cursor-pointer ${
-                              itemActive
-                                ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
-                                : ""
-                            }`}
-                          >
-                            <ItemIcon className="h-4 w-4 shrink-0" />
-                            <span>{item.label}</span>
-                          </Link>
-                        </DropdownMenuItem>
-                      );
-                    })}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              );
-            }
+            const GroupIcon = g.icon;
+            const active = isNavGroupActive(pathname, g);
+            const target = navGroupTarget(items, g);
+            // "page" solo si la ruta es el destino del link; en rutas hijas la sección es la actual ("true").
+            const ariaCurrent = active ? (isNavPathExact(pathname, target) ? "page" : "true") : undefined;
+            const stateClass = active
+              ? "bg-sidebar-accent text-sidebar-accent-foreground font-semibold"
+              : "hover:bg-muted hover:text-foreground";
 
             return (
-              <div key={g.group}>
-                <div className="px-3 pt-1 text-[10px] uppercase font-bold tracking-wider text-text-tertiary mb-1">
-                  {g.group}
-                </div>
-                <div className="space-y-0.5">
-                  {items.map((i) => {
-                    const Icon = i.icon;
-                    return (
-                      <Link
-                        key={i.to}
-                        to={i.to}
-                        aria-label={i.label}
-                        activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground font-semibold" }}
-                        inactiveProps={{ className: "hover:bg-muted hover:text-foreground" }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition font-medium focus-visible:outline-2 focus-visible:outline-sidebar-ring"
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span className="truncate">{i.label}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
-              </div>
+              <Link
+                key={g.group}
+                to={target}
+                aria-current={ariaCurrent}
+                activeOptions={{ exact: true }}
+                activeProps={{}}
+                inactiveProps={{}}
+                {...(sidebarCollapsed ? { title: g.group, "aria-label": g.group } : {})}
+                className={
+                  sidebarCollapsed
+                    ? `h-9 w-full flex items-center justify-center rounded-md text-sm transition font-medium focus-visible:outline-2 focus-visible:outline-sidebar-ring ${stateClass}`
+                    : `w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition font-medium focus-visible:outline-2 focus-visible:outline-sidebar-ring ${stateClass}`
+                }
+              >
+                <GroupIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {!sidebarCollapsed && <span className="truncate">{g.group}</span>}
+              </Link>
             );
           })}
         </nav>

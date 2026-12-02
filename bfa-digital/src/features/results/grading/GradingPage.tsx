@@ -6,6 +6,7 @@ import { ClipboardCheck, Eye, FileText, Loader2, RefreshCw } from "lucide-react"
 
 import { Button } from "../../../app/components/ui/button";
 import { EmptyState } from "../../../app/components/ui/empty-state";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { Skeleton } from "../../../app/components/ui/skeleton";
 import { ConfirmDialog } from "../../../app/components/ui/confirm-dialog";
@@ -150,6 +151,8 @@ export function GradingPage({ search, onSessionChange }: GradingPageProps) {
     <PageHeader
       title="Calificación de intentos"
       subtitle="Ejecuta la calificación de los intentos completados de una sesión."
+      breadcrumbs={sectionBreadcrumbs("resultados", "Calificar intentos")}
+      renderBreadcrumbLink={renderAppBreadcrumbLink}
       actions={
         <Button
           type="button"

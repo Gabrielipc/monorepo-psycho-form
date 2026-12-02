@@ -8,6 +8,7 @@ import { AuthenticatedImage } from "../../../app/components/ui/authenticated-ima
 import { Button } from "../../../app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../app/components/ui/card";
 import { EmptyState } from "../../../app/components/ui/empty-state";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { Skeleton } from "../../../app/components/ui/skeleton";
 import { StatusBadge } from "../../../app/components/ui/status-badge";
@@ -155,8 +156,12 @@ export function AttemptDetailPage({ attemptId: rawId }: { attemptId: string }) {
     <PageHeader
       title="Respuestas del intento"
       subtitle={attemptId === null ? undefined : `Intento #${attemptId}`}
-      breadcrumbs={[{ label: "Resultados", to: "/app/resultados" }, { label: "Respuestas del intento" }]}
-      renderBreadcrumbLink={({ label }) => <Link to="/app/resultados">{label}</Link>}
+      breadcrumbs={sectionBreadcrumbs(
+        "resultados",
+        { label: "Resultados individuales", to: "/app/resultados" },
+        "Respuestas del intento",
+      )}
+      renderBreadcrumbLink={renderAppBreadcrumbLink}
       actions={
         <Button asChild variant="outline" size="sm">
           <Link to="/app/resultados">

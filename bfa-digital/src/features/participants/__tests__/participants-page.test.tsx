@@ -24,6 +24,7 @@ function mockCatalogs(overrides: Partial<Record<"carreras", ReturnType<typeof fo
 const ALL_PERMISSIONS = [
   "PARTICIPANTE_LEER",
   PARTICIPANT_PERMISSIONS.CREATE,
+  PARTICIPANT_PERMISSIONS.UPDATE,
   PARTICIPANT_PERMISSIONS.DELETE,
   "CATALOGO_SEXO_LEER",
   "CARRERA_LEER",
@@ -58,6 +59,7 @@ describe("ParticipantsPage", () => {
 
     expect(await screen.findByText("PART-2026-001")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /registrar participante/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /editar participante/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /desactivar participante/i })).not.toBeInTheDocument();
   });
 
@@ -102,5 +104,38 @@ describe("ParticipantsPage", () => {
     expect(confirmSpy).not.toHaveBeenCalled();
     alertSpy.mockRestore();
     confirmSpy.mockRestore();
+  });
+
+  it("permite editar un participante desde la columna fija de acciones", async () => {
+    mockCatalogs();
+    let sentBody: unknown = null;
+    server.use(
+      http.put(`${API}/participantes/${ANA}`, async ({ request }) => {
+        sentBody = await request.json();
+        return ok({
+          ...participantsPage.content[0],
+          nombres: "Ana Sofía Actualizada",
+        });
+      }),
+    );
+
+    await renderWithProviders(<ParticipantsPage />);
+    await screen.findByText("PART-2026-001");
+
+    const editBtn = screen.getByRole("button", { name: "Editar participante PART-2026-001" });
+    const actionsCell = editBtn.closest("td");
+    expect(actionsCell).toHaveClass("sticky", "right-0");
+
+    fireEvent.click(editBtn);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Editar participante" })).toBeInTheDocument();
+
+    const firstNamesInput = within(dialog).getByLabelText(/nombres/i);
+    expect(firstNamesInput).toHaveValue("Ana Sofía");
+    fireEvent.change(firstNamesInput, { target: { value: "Ana Sofía Actualizada" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar cambios" }));
+
+    await waitFor(() => expect(sentBody).toMatchObject({ firstNames: "Ana Sofía Actualizada" }));
+    expect(await screen.findByText(/actualizado/i)).toBeInTheDocument();
   });
 });

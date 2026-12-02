@@ -8,6 +8,7 @@ import { Button } from "../../../app/components/ui/button";
 import { DataTable, type DataTableColumn } from "../../../app/components/ui/data-table";
 import { EmptyState } from "../../../app/components/ui/empty-state";
 import { Input } from "../../../app/components/ui/input";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import {
   Select,
@@ -159,6 +160,8 @@ export function ReportsPage() {
       <PageHeader
         title="Centro de reportes"
         subtitle="Historial y registro de reportes individuales y agregados de evaluación."
+        breadcrumbs={sectionBreadcrumbs("resultados", "Centro de reportes")}
+        renderBreadcrumbLink={renderAppBreadcrumbLink}
         actions={
           canExport ? (
             <div className="flex flex-wrap items-center gap-2">

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "../../../app/components/ui/button";
 import { useConfirm } from "../../../app/components/ui/confirm-dialog";
 import { LoadingState } from "../../../app/components/ui/loading-state";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { StatusBadge } from "../../../app/components/ui/status-badge";
 import { captureAccountScope, isAccountChangedError } from "../../../store/accountScope";
@@ -224,8 +225,8 @@ export function SessionWizardPage({ sessionId, onSessionIdChange, onExit }: Sess
     <PageHeader
       title="Nueva sesión"
       subtitle="Cree la sesión, configure el instrumento y asigne participantes."
-      breadcrumbs={[{ label: "Sesiones", to: "/app/sesiones" }, { label: "Nueva sesión" }]}
-      renderBreadcrumbLink={({ label }) => <Link to="/app/sesiones">{label}</Link>}
+      breadcrumbs={sectionBreadcrumbs("aplicacion", { label: "Sesiones", to: "/app/sesiones" }, "Nueva sesión")}
+      renderBreadcrumbLink={renderAppBreadcrumbLink}
       actions={
         withActions ? (
           <Button type="button" variant="outline" onClick={() => void requestCancelWizard()} disabled={busy || leaving}>

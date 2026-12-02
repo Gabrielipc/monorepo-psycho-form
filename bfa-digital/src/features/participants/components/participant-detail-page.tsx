@@ -6,6 +6,7 @@ import { ApiError } from "../../../api/errors";
 import { Button } from "../../../app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../app/components/ui/card";
 import { EmptyState } from "../../../app/components/ui/empty-state";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { Skeleton } from "../../../app/components/ui/skeleton";
 import { GeneralStatusBadge } from "../../catalogs/components/general-status-badge";
@@ -36,8 +37,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const breadcrumbLink = ({ label }: { label: string; to: string }) => <Link to="/app/participantes">{label}</Link>;
-
 export function ParticipantDetailPage({ id }: { id: string }) {
   const query = useQuery(participantDetailQuery(id));
 
@@ -56,8 +55,8 @@ export function ParticipantDetailPage({ id }: { id: string }) {
       <div className="space-y-6">
         <PageHeader
           title="Participante"
-          breadcrumbs={[{ label: "Participantes", to: "/app/participantes" }, { label: "Detalle" }]}
-          renderBreadcrumbLink={breadcrumbLink}
+          breadcrumbs={sectionBreadcrumbs("aplicacion", { label: "Participantes", to: "/app/participantes" }, "Detalle")}
+          renderBreadcrumbLink={renderAppBreadcrumbLink}
         />
         {notFound ? (
           <EmptyState
@@ -94,8 +93,12 @@ export function ParticipantDetailPage({ id }: { id: string }) {
       <PageHeader
         title={participant.fullName}
         subtitle={`Código ${participant.code}`}
-        breadcrumbs={[{ label: "Participantes", to: "/app/participantes" }, { label: participant.fullName }]}
-        renderBreadcrumbLink={breadcrumbLink}
+        breadcrumbs={sectionBreadcrumbs(
+          "aplicacion",
+          { label: "Participantes", to: "/app/participantes" },
+          participant.fullName,
+        )}
+        renderBreadcrumbLink={renderAppBreadcrumbLink}
         actions={<GeneralStatusBadge status={participant.status} />}
       />
 

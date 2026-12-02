@@ -49,6 +49,12 @@ export async function createParticipant(input: ParticipantInput): Promise<Partic
   return parseOrThrow(ParticipantSchema, unwrap(res), "POST /participantes");
 }
 
+export async function updateParticipant(id: string, input: ParticipantInput): Promise<Participant> {
+  const payload = toParticipantRequest(input);
+  const res = await staffClient.put<ApiEnvelope<unknown>>(`/participantes/${id}`, payload);
+  return parseOrThrow(ParticipantSchema, unwrap(res), `PUT /participantes/${id}`);
+}
+
 export async function deleteParticipant(id: string): Promise<void> {
   const res = await staffClient.delete<ApiEnvelope<null>>(`/participantes/${id}`);
   unwrap(res);

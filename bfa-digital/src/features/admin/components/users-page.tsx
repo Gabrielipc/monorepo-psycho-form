@@ -12,6 +12,7 @@ import { useConfirm } from "../../../app/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn } from "../../../app/components/ui/data-table";
 import { EmptyState } from "../../../app/components/ui/empty-state";
 import { Input } from "../../../app/components/ui/input";
+import { renderAppBreadcrumbLink, sectionBreadcrumbs } from "../../../app/breadcrumbs";
 import { PageHeader } from "../../../app/components/ui/page-header";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../app/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../app/components/ui/tabs";
@@ -355,6 +356,8 @@ export function UsersPage() {
       <PageHeader
         title="Usuarios"
         subtitle="Administración de cuentas del personal, estados de acceso y asignación de roles."
+        breadcrumbs={sectionBreadcrumbs("administracion", "Usuarios")}
+        renderBreadcrumbLink={renderAppBreadcrumbLink}
         actions={
           canCreate ? (
             <Button type="button" onClick={() => setCreateOpen(true)}>
