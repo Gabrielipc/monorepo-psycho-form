@@ -207,12 +207,12 @@ public class ScoringResultWriter {
     private void applyTotals(Resultado resultado, ScoringOutcome outcome, boolean reportsCorrectness) {
         int items = outcome.items().size();
         int correct = (int) outcome.items().stream().filter(item -> Boolean.TRUE.equals(item.correct())).count();
+        int incorrect = (int) outcome.items().stream().filter(item -> Boolean.FALSE.equals(item.correct())).count();
         int pending = (int) outcome.items().stream().filter(ItemScore::pendingManualReview).count();
         resultado.setPuntajeTotalDirecto(outcome.totalDirectScore());
         resultado.setCantidadItems(items);
-        // Las columnas no admiten null: sin aciertos se guardan en 0 y la consulta no las informa.
-        resultado.setCantidadCorrectas(reportsCorrectness ? correct : 0);
-        resultado.setCantidadIncorrectas(reportsCorrectness ? items - correct : 0);
+        resultado.setCantidadCorrectas(correct);
+        resultado.setCantidadIncorrectas(incorrect);
         resultado.setCantidadPendientesRevision(pending);
         resultado.setRequiereRevisionManual(pending > 0);
     }

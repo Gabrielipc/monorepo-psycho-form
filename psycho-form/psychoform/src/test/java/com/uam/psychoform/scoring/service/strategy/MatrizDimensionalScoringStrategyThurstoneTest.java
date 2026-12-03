@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
  * intereses de Thurstone: cada par tiene las opciones A (primera ocupacion), B (segunda), AMB (ambas) y NIN (ninguna);
  * cada circulo marcado suma 1 punto al area de la ocupacion.
  */
-class MatrizDimensionalScoringStrategyTest {
+class MatrizDimensionalScoringStrategyThurstoneTest {
     private final MatrizDimensionalScoringStrategy strategy = new MatrizDimensionalScoringStrategy();
 
     // Escalas (areas)
