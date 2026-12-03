@@ -1,0 +1,3514 @@
+{
+  "_comentario": "Coordenadas [x0, y0, x1, y1] en píxeles sobre la página orientada verticalmente (ancho < alto).",
+  "ancho_max": 600,
+  "recortes": [
+    {
+      "archivo": "FIP-01.png",
+      "pagina": 7,
+      "caja": [
+        647,
+        2464,
+        1137,
+        2960
+      ]
+    },
+    {
+      "archivo": "FIP-01-A.png",
+      "pagina": 7,
+      "caja": [
+        1482,
+        2463,
+        1972,
+        2959
+      ]
+    },
+    {
+      "archivo": "FIP-01-B.png",
+      "pagina": 7,
+      "caja": [
+        2017,
+        2463,
+        2507,
+        2959
+      ]
+    },
+    {
+      "archivo": "FIP-01-C.png",
+      "pagina": 7,
+      "caja": [
+        2550,
+        2463,
+        3040,
+        2959
+      ]
+    },
+    {
+      "archivo": "FIP-01-D.png",
+      "pagina": 7,
+      "caja": [
+        3084,
+        2463,
+        3574,
+        2959
+      ]
+    },
+    {
+      "archivo": "FIP-01-E.png",
+      "pagina": 7,
+      "caja": [
+        3618,
+        2462,
+        4108,
+        2958
+      ]
+    },
+    {
+      "archivo": "FIP-02.png",
+      "pagina": 7,
+      "caja": [
+        628,
+        3939,
+        1118,
+        4355
+      ]
+    },
+    {
+      "archivo": "FIP-02-A.png",
+      "pagina": 7,
+      "caja": [
+        1476,
+        3939,
+        1966,
+        4355
+      ]
+    },
+    {
+      "archivo": "FIP-02-B.png",
+      "pagina": 7,
+      "caja": [
+        2041,
+        3939,
+        2531,
+        4355
+      ]
+    },
+    {
+      "archivo": "FIP-02-C.png",
+      "pagina": 7,
+      "caja": [
+        2604,
+        3939,
+        3094,
+        4355
+      ]
+    },
+    {
+      "archivo": "FIP-02-D.png",
+      "pagina": 7,
+      "caja": [
+        3168,
+        3938,
+        3658,
+        4354
+      ]
+    },
+    {
+      "archivo": "FIP-02-E.png",
+      "pagina": 7,
+      "caja": [
+        3730,
+        3938,
+        4220,
+        4354
+      ]
+    },
+    {
+      "archivo": "FI-03.png",
+      "pagina": 8,
+      "caja": [
+        450,
+        749,
+        973,
+        1287
+      ]
+    },
+    {
+      "archivo": "FI-03-A.png",
+      "pagina": 8,
+      "caja": [
+        1340,
+        748,
+        1863,
+        1286
+      ]
+    },
+    {
+      "archivo": "FI-03-B.png",
+      "pagina": 8,
+      "caja": [
+        1974,
+        748,
+        2497,
+        1286
+      ]
+    },
+    {
+      "archivo": "FI-03-C.png",
+      "pagina": 8,
+      "caja": [
+        2612,
+        747,
+        3135,
+        1285
+      ]
+    },
+    {
+      "archivo": "FI-03-D.png",
+      "pagina": 8,
+      "caja": [
+        3246,
+        746,
+        3769,
+        1284
+      ]
+    },
+    {
+      "archivo": "FI-03-E.png",
+      "pagina": 8,
+      "caja": [
+        3896,
+        744,
+        4419,
+        1282
+      ]
+    },
+    {
+      "archivo": "FI-04.png",
+      "pagina": 8,
+      "caja": [
+        458,
+        1694,
+        973,
+        2227
+      ]
+    },
+    {
+      "archivo": "FI-04-A.png",
+      "pagina": 8,
+      "caja": [
+        1341,
+        1694,
+        1856,
+        2227
+      ]
+    },
+    {
+      "archivo": "FI-04-B.png",
+      "pagina": 8,
+      "caja": [
+        1975,
+        1694,
+        2490,
+        2227
+      ]
+    },
+    {
+      "archivo": "FI-04-C.png",
+      "pagina": 8,
+      "caja": [
+        2614,
+        1692,
+        3129,
+        2225
+      ]
+    },
+    {
+      "archivo": "FI-04-D.png",
+      "pagina": 8,
+      "caja": [
+        3248,
+        1691,
+        3763,
+        2224
+      ]
+    },
+    {
+      "archivo": "FI-04-E.png",
+      "pagina": 8,
+      "caja": [
+        3896,
+        1690,
+        4411,
+        2223
+      ]
+    },
+    {
+      "archivo": "FI-05.png",
+      "pagina": 8,
+      "caja": [
+        452,
+        2633,
+        974,
+        3170
+      ]
+    },
+    {
+      "archivo": "FI-05-A.png",
+      "pagina": 8,
+      "caja": [
+        1336,
+        2633,
+        1858,
+        3170
+      ]
+    },
+    {
+      "archivo": "FI-05-B.png",
+      "pagina": 8,
+      "caja": [
+        1972,
+        2633,
+        2494,
+        3170
+      ]
+    },
+    {
+      "archivo": "FI-05-C.png",
+      "pagina": 8,
+      "caja": [
+        2608,
+        2632,
+        3130,
+        3169
+      ]
+    },
+    {
+      "archivo": "FI-05-D.png",
+      "pagina": 8,
+      "caja": [
+        3242,
+        2630,
+        3764,
+        3167
+      ]
+    },
+    {
+      "archivo": "FI-05-E.png",
+      "pagina": 8,
+      "caja": [
+        3890,
+        2630,
+        4412,
+        3167
+      ]
+    },
+    {
+      "archivo": "FI-06.png",
+      "pagina": 8,
+      "caja": [
+        465,
+        3597,
+        965,
+        4090
+      ]
+    },
+    {
+      "archivo": "FI-06-A.png",
+      "pagina": 8,
+      "caja": [
+        1344,
+        3596,
+        1844,
+        4089
+      ]
+    },
+    {
+      "archivo": "FI-06-B.png",
+      "pagina": 8,
+      "caja": [
+        1978,
+        3596,
+        2478,
+        4089
+      ]
+    },
+    {
+      "archivo": "FI-06-C.png",
+      "pagina": 8,
+      "caja": [
+        2616,
+        3596,
+        3116,
+        4089
+      ]
+    },
+    {
+      "archivo": "FI-06-D.png",
+      "pagina": 8,
+      "caja": [
+        3248,
+        3594,
+        3748,
+        4087
+      ]
+    },
+    {
+      "archivo": "FI-06-E.png",
+      "pagina": 8,
+      "caja": [
+        3897,
+        3594,
+        4397,
+        4087
+      ]
+    },
+    {
+      "archivo": "FI-07.png",
+      "pagina": 8,
+      "caja": [
+        434,
+        4518,
+        955,
+        5054
+      ]
+    },
+    {
+      "archivo": "FI-07-A.png",
+      "pagina": 8,
+      "caja": [
+        1330,
+        4516,
+        1851,
+        5052
+      ]
+    },
+    {
+      "archivo": "FI-07-B.png",
+      "pagina": 8,
+      "caja": [
+        1964,
+        4516,
+        2485,
+        5052
+      ]
+    },
+    {
+      "archivo": "FI-07-C.png",
+      "pagina": 8,
+      "caja": [
+        2601,
+        4516,
+        3122,
+        5052
+      ]
+    },
+    {
+      "archivo": "FI-07-D.png",
+      "pagina": 8,
+      "caja": [
+        3234,
+        4514,
+        3755,
+        5050
+      ]
+    },
+    {
+      "archivo": "FI-07-E.png",
+      "pagina": 8,
+      "caja": [
+        3880,
+        4514,
+        4401,
+        5050
+      ]
+    },
+    {
+      "archivo": "FI-08.png",
+      "pagina": 8,
+      "caja": [
+        435,
+        5462,
+        956,
+        5993
+      ]
+    },
+    {
+      "archivo": "FI-08-A.png",
+      "pagina": 8,
+      "caja": [
+        1324,
+        5462,
+        1845,
+        5993
+      ]
+    },
+    {
+      "archivo": "FI-08-B.png",
+      "pagina": 8,
+      "caja": [
+        1960,
+        5462,
+        2481,
+        5993
+      ]
+    },
+    {
+      "archivo": "FI-08-C.png",
+      "pagina": 8,
+      "caja": [
+        2596,
+        5461,
+        3117,
+        5992
+      ]
+    },
+    {
+      "archivo": "FI-08-D.png",
+      "pagina": 8,
+      "caja": [
+        3228,
+        5460,
+        3749,
+        5991
+      ]
+    },
+    {
+      "archivo": "FI-08-E.png",
+      "pagina": 8,
+      "caja": [
+        3874,
+        5460,
+        4395,
+        5991
+      ]
+    },
+    {
+      "archivo": "FI-09.png",
+      "pagina": 9,
+      "caja": [
+        454,
+        762,
+        987,
+        1280
+      ]
+    },
+    {
+      "archivo": "FI-09-A.png",
+      "pagina": 9,
+      "caja": [
+        1267,
+        759,
+        1800,
+        1277
+      ]
+    },
+    {
+      "archivo": "FI-09-B.png",
+      "pagina": 9,
+      "caja": [
+        1926,
+        762,
+        2459,
+        1280
+      ]
+    },
+    {
+      "archivo": "FI-09-C.png",
+      "pagina": 9,
+      "caja": [
+        2584,
+        763,
+        3117,
+        1281
+      ]
+    },
+    {
+      "archivo": "FI-09-D.png",
+      "pagina": 9,
+      "caja": [
+        3241,
+        762,
+        3774,
+        1280
+      ]
+    },
+    {
+      "archivo": "FI-09-E.png",
+      "pagina": 9,
+      "caja": [
+        3898,
+        758,
+        4431,
+        1276
+      ]
+    },
+    {
+      "archivo": "FI-10.png",
+      "pagina": 9,
+      "caja": [
+        456,
+        1647,
+        983,
+        2183
+      ]
+    },
+    {
+      "archivo": "FI-10-A.png",
+      "pagina": 9,
+      "caja": [
+        1271,
+        1649,
+        1798,
+        2185
+      ]
+    },
+    {
+      "archivo": "FI-10-B.png",
+      "pagina": 9,
+      "caja": [
+        1926,
+        1647,
+        2453,
+        2183
+      ]
+    },
+    {
+      "archivo": "FI-10-C.png",
+      "pagina": 9,
+      "caja": [
+        2574,
+        1640,
+        3101,
+        2176
+      ]
+    },
+    {
+      "archivo": "FI-10-D.png",
+      "pagina": 9,
+      "caja": [
+        3230,
+        1644,
+        3757,
+        2180
+      ]
+    },
+    {
+      "archivo": "FI-10-E.png",
+      "pagina": 9,
+      "caja": [
+        3882,
+        1646,
+        4409,
+        2182
+      ]
+    },
+    {
+      "archivo": "FI-11.png",
+      "pagina": 9,
+      "caja": [
+        452,
+        2542,
+        990,
+        3065
+      ]
+    },
+    {
+      "archivo": "FI-11-A.png",
+      "pagina": 9,
+      "caja": [
+        1265,
+        2545,
+        1803,
+        3068
+      ]
+    },
+    {
+      "archivo": "FI-11-B.png",
+      "pagina": 9,
+      "caja": [
+        1920,
+        2541,
+        2458,
+        3064
+      ]
+    },
+    {
+      "archivo": "FI-11-C.png",
+      "pagina": 9,
+      "caja": [
+        2570,
+        2541,
+        3108,
+        3064
+      ]
+    },
+    {
+      "archivo": "FI-11-D.png",
+      "pagina": 9,
+      "caja": [
+        3226,
+        2539,
+        3764,
+        3062
+      ]
+    },
+    {
+      "archivo": "FI-11-E.png",
+      "pagina": 9,
+      "caja": [
+        3878,
+        2542,
+        4416,
+        3065
+      ]
+    },
+    {
+      "archivo": "FI-12.png",
+      "pagina": 9,
+      "caja": [
+        454,
+        3424,
+        982,
+        3936
+      ]
+    },
+    {
+      "archivo": "FI-12-A.png",
+      "pagina": 9,
+      "caja": [
+        1266,
+        3424,
+        1794,
+        3936
+      ]
+    },
+    {
+      "archivo": "FI-12-B.png",
+      "pagina": 9,
+      "caja": [
+        1920,
+        3424,
+        2448,
+        3936
+      ]
+    },
+    {
+      "archivo": "FI-12-C.png",
+      "pagina": 9,
+      "caja": [
+        2569,
+        3424,
+        3097,
+        3936
+      ]
+    },
+    {
+      "archivo": "FI-12-D.png",
+      "pagina": 9,
+      "caja": [
+        3223,
+        3422,
+        3751,
+        3934
+      ]
+    },
+    {
+      "archivo": "FI-12-E.png",
+      "pagina": 9,
+      "caja": [
+        3874,
+        3422,
+        4402,
+        3934
+      ]
+    },
+    {
+      "archivo": "FI-13.png",
+      "pagina": 9,
+      "caja": [
+        448,
+        4250,
+        977,
+        4764
+      ]
+    },
+    {
+      "archivo": "FI-13-A.png",
+      "pagina": 9,
+      "caja": [
+        1260,
+        4248,
+        1789,
+        4762
+      ]
+    },
+    {
+      "archivo": "FI-13-B.png",
+      "pagina": 9,
+      "caja": [
+        1913,
+        4249,
+        2442,
+        4763
+      ]
+    },
+    {
+      "archivo": "FI-13-C.png",
+      "pagina": 9,
+      "caja": [
+        2562,
+        4247,
+        3091,
+        4761
+      ]
+    },
+    {
+      "archivo": "FI-13-D.png",
+      "pagina": 9,
+      "caja": [
+        3214,
+        4247,
+        3743,
+        4761
+      ]
+    },
+    {
+      "archivo": "FI-13-E.png",
+      "pagina": 9,
+      "caja": [
+        3864,
+        4246,
+        4393,
+        4760
+      ]
+    },
+    {
+      "archivo": "FI-14.png",
+      "pagina": 9,
+      "caja": [
+        447,
+        5112,
+        965,
+        5641
+      ]
+    },
+    {
+      "archivo": "FI-14-A.png",
+      "pagina": 9,
+      "caja": [
+        1260,
+        5112,
+        1778,
+        5641
+      ]
+    },
+    {
+      "archivo": "FI-14-B.png",
+      "pagina": 9,
+      "caja": [
+        1916,
+        5112,
+        2434,
+        5641
+      ]
+    },
+    {
+      "archivo": "FI-14-C.png",
+      "pagina": 9,
+      "caja": [
+        2566,
+        5112,
+        3084,
+        5641
+      ]
+    },
+    {
+      "archivo": "FI-14-D.png",
+      "pagina": 9,
+      "caja": [
+        3220,
+        5111,
+        3738,
+        5640
+      ]
+    },
+    {
+      "archivo": "FI-14-E.png",
+      "pagina": 9,
+      "caja": [
+        3872,
+        5110,
+        4390,
+        5639
+      ]
+    },
+    {
+      "archivo": "FI-15.png",
+      "pagina": 10,
+      "caja": [
+        594,
+        792,
+        1144,
+        1335
+      ]
+    },
+    {
+      "archivo": "FI-15-A.png",
+      "pagina": 10,
+      "caja": [
+        1436,
+        793,
+        1986,
+        1336
+      ]
+    },
+    {
+      "archivo": "FI-15-B.png",
+      "pagina": 10,
+      "caja": [
+        2055,
+        793,
+        2605,
+        1336
+      ]
+    },
+    {
+      "archivo": "FI-15-C.png",
+      "pagina": 10,
+      "caja": [
+        2678,
+        793,
+        3228,
+        1336
+      ]
+    },
+    {
+      "archivo": "FI-15-D.png",
+      "pagina": 10,
+      "caja": [
+        3302,
+        794,
+        3852,
+        1337
+      ]
+    },
+    {
+      "archivo": "FI-15-E.png",
+      "pagina": 10,
+      "caja": [
+        3928,
+        794,
+        4478,
+        1337
+      ]
+    },
+    {
+      "archivo": "FI-16.png",
+      "pagina": 10,
+      "caja": [
+        594,
+        1723,
+        1142,
+        2263
+      ]
+    },
+    {
+      "archivo": "FI-16-A.png",
+      "pagina": 10,
+      "caja": [
+        1427,
+        1723,
+        1975,
+        2263
+      ]
+    },
+    {
+      "archivo": "FI-16-B.png",
+      "pagina": 10,
+      "caja": [
+        2048,
+        1723,
+        2596,
+        2263
+      ]
+    },
+    {
+      "archivo": "FI-16-C.png",
+      "pagina": 10,
+      "caja": [
+        2672,
+        1723,
+        3220,
+        2263
+      ]
+    },
+    {
+      "archivo": "FI-16-D.png",
+      "pagina": 10,
+      "caja": [
+        3296,
+        1723,
+        3844,
+        2263
+      ]
+    },
+    {
+      "archivo": "FI-16-E.png",
+      "pagina": 10,
+      "caja": [
+        3923,
+        1723,
+        4471,
+        2263
+      ]
+    },
+    {
+      "archivo": "FI-17.png",
+      "pagina": 10,
+      "caja": [
+        556,
+        2618,
+        1143,
+        3196
+      ]
+    },
+    {
+      "archivo": "FI-17-A.png",
+      "pagina": 10,
+      "caja": [
+        1410,
+        2617,
+        1997,
+        3195
+      ]
+    },
+    {
+      "archivo": "FI-17-B.png",
+      "pagina": 10,
+      "caja": [
+        2030,
+        2617,
+        2617,
+        3195
+      ]
+    },
+    {
+      "archivo": "FI-17-C.png",
+      "pagina": 10,
+      "caja": [
+        2653,
+        2617,
+        3240,
+        3195
+      ]
+    },
+    {
+      "archivo": "FI-17-D.png",
+      "pagina": 10,
+      "caja": [
+        3276,
+        2617,
+        3863,
+        3195
+      ]
+    },
+    {
+      "archivo": "FI-17-E.png",
+      "pagina": 10,
+      "caja": [
+        3901,
+        2616,
+        4488,
+        3194
+      ]
+    },
+    {
+      "archivo": "FI-18.png",
+      "pagina": 10,
+      "caja": [
+        584,
+        3535,
+        1093,
+        4057
+      ]
+    },
+    {
+      "archivo": "FI-18-A.png",
+      "pagina": 10,
+      "caja": [
+        1423,
+        3536,
+        1932,
+        4058
+      ]
+    },
+    {
+      "archivo": "FI-18-B.png",
+      "pagina": 10,
+      "caja": [
+        2054,
+        3536,
+        2563,
+        4058
+      ]
+    },
+    {
+      "archivo": "FI-18-C.png",
+      "pagina": 10,
+      "caja": [
+        2689,
+        3534,
+        3198,
+        4056
+      ]
+    },
+    {
+      "archivo": "FI-18-D.png",
+      "pagina": 10,
+      "caja": [
+        3322,
+        3534,
+        3831,
+        4056
+      ]
+    },
+    {
+      "archivo": "FI-18-E.png",
+      "pagina": 10,
+      "caja": [
+        3958,
+        3534,
+        4467,
+        4056
+      ]
+    },
+    {
+      "archivo": "FI-19.png",
+      "pagina": 10,
+      "caja": [
+        545,
+        4512,
+        1103,
+        5063
+      ]
+    },
+    {
+      "archivo": "FI-19-A.png",
+      "pagina": 10,
+      "caja": [
+        1408,
+        4512,
+        1966,
+        5063
+      ]
+    },
+    {
+      "archivo": "FI-19-B.png",
+      "pagina": 10,
+      "caja": [
+        2032,
+        4512,
+        2590,
+        5063
+      ]
+    },
+    {
+      "archivo": "FI-19-C.png",
+      "pagina": 10,
+      "caja": [
+        2656,
+        4510,
+        3214,
+        5061
+      ]
+    },
+    {
+      "archivo": "FI-19-D.png",
+      "pagina": 10,
+      "caja": [
+        3280,
+        4510,
+        3838,
+        5061
+      ]
+    },
+    {
+      "archivo": "FI-19-E.png",
+      "pagina": 10,
+      "caja": [
+        3904,
+        4509,
+        4462,
+        5060
+      ]
+    },
+    {
+      "archivo": "FI-20.png",
+      "pagina": 10,
+      "caja": [
+        546,
+        5441,
+        1092,
+        5980
+      ]
+    },
+    {
+      "archivo": "FI-20-A.png",
+      "pagina": 10,
+      "caja": [
+        1414,
+        5440,
+        1960,
+        5979
+      ]
+    },
+    {
+      "archivo": "FI-20-B.png",
+      "pagina": 10,
+      "caja": [
+        2035,
+        5440,
+        2581,
+        5979
+      ]
+    },
+    {
+      "archivo": "FI-20-C.png",
+      "pagina": 10,
+      "caja": [
+        2660,
+        5439,
+        3206,
+        5978
+      ]
+    },
+    {
+      "archivo": "FI-20-D.png",
+      "pagina": 10,
+      "caja": [
+        3282,
+        5438,
+        3828,
+        5977
+      ]
+    },
+    {
+      "archivo": "FI-20-E.png",
+      "pagina": 10,
+      "caja": [
+        3906,
+        5438,
+        4452,
+        5977
+      ]
+    },
+    {
+      "archivo": "FI-21.png",
+      "pagina": 11,
+      "caja": [
+        506,
+        763,
+        1050,
+        1306
+      ]
+    },
+    {
+      "archivo": "FI-21-A.png",
+      "pagina": 11,
+      "caja": [
+        1312,
+        761,
+        1856,
+        1304
+      ]
+    },
+    {
+      "archivo": "FI-21-B.png",
+      "pagina": 11,
+      "caja": [
+        1963,
+        760,
+        2507,
+        1303
+      ]
+    },
+    {
+      "archivo": "FI-21-C.png",
+      "pagina": 11,
+      "caja": [
+        2614,
+        760,
+        3158,
+        1303
+      ]
+    },
+    {
+      "archivo": "FI-21-D.png",
+      "pagina": 11,
+      "caja": [
+        3278,
+        758,
+        3822,
+        1301
+      ]
+    },
+    {
+      "archivo": "FI-21-E.png",
+      "pagina": 11,
+      "caja": [
+        3914,
+        757,
+        4458,
+        1300
+      ]
+    },
+    {
+      "archivo": "FI-22.png",
+      "pagina": 11,
+      "caja": [
+        508,
+        1514,
+        1048,
+        2043
+      ]
+    },
+    {
+      "archivo": "FI-22-A.png",
+      "pagina": 11,
+      "caja": [
+        1312,
+        1511,
+        1852,
+        2040
+      ]
+    },
+    {
+      "archivo": "FI-22-B.png",
+      "pagina": 11,
+      "caja": [
+        1971,
+        1510,
+        2511,
+        2039
+      ]
+    },
+    {
+      "archivo": "FI-22-C.png",
+      "pagina": 11,
+      "caja": [
+        2630,
+        1508,
+        3170,
+        2037
+      ]
+    },
+    {
+      "archivo": "FI-22-D.png",
+      "pagina": 11,
+      "caja": [
+        3293,
+        1507,
+        3833,
+        2036
+      ]
+    },
+    {
+      "archivo": "FI-22-E.png",
+      "pagina": 11,
+      "caja": [
+        3930,
+        1506,
+        4470,
+        2035
+      ]
+    },
+    {
+      "archivo": "FI-23.png",
+      "pagina": 11,
+      "caja": [
+        510,
+        2255,
+        1050,
+        2779
+      ]
+    },
+    {
+      "archivo": "FI-23-A.png",
+      "pagina": 11,
+      "caja": [
+        1312,
+        2254,
+        1852,
+        2778
+      ]
+    },
+    {
+      "archivo": "FI-23-B.png",
+      "pagina": 11,
+      "caja": [
+        1972,
+        2254,
+        2512,
+        2778
+      ]
+    },
+    {
+      "archivo": "FI-23-C.png",
+      "pagina": 11,
+      "caja": [
+        2630,
+        2253,
+        3170,
+        2777
+      ]
+    },
+    {
+      "archivo": "FI-23-D.png",
+      "pagina": 11,
+      "caja": [
+        3294,
+        2251,
+        3834,
+        2775
+      ]
+    },
+    {
+      "archivo": "FI-23-E.png",
+      "pagina": 11,
+      "caja": [
+        3929,
+        2252,
+        4469,
+        2776
+      ]
+    },
+    {
+      "archivo": "FI-24.png",
+      "pagina": 11,
+      "caja": [
+        509,
+        3050,
+        1048,
+        3575
+      ]
+    },
+    {
+      "archivo": "FI-24-A.png",
+      "pagina": 11,
+      "caja": [
+        1312,
+        3050,
+        1851,
+        3575
+      ]
+    },
+    {
+      "archivo": "FI-24-B.png",
+      "pagina": 11,
+      "caja": [
+        1972,
+        3048,
+        2511,
+        3573
+      ]
+    },
+    {
+      "archivo": "FI-24-C.png",
+      "pagina": 11,
+      "caja": [
+        2630,
+        3048,
+        3169,
+        3573
+      ]
+    },
+    {
+      "archivo": "FI-24-D.png",
+      "pagina": 11,
+      "caja": [
+        3292,
+        3046,
+        3831,
+        3571
+      ]
+    },
+    {
+      "archivo": "FI-24-E.png",
+      "pagina": 11,
+      "caja": [
+        3927,
+        3045,
+        4466,
+        3570
+      ]
+    },
+    {
+      "archivo": "FI-25.png",
+      "pagina": 11,
+      "caja": [
+        517,
+        3776,
+        1058,
+        4310
+      ]
+    },
+    {
+      "archivo": "FI-25-A.png",
+      "pagina": 11,
+      "caja": [
+        1314,
+        3775,
+        1855,
+        4309
+      ]
+    },
+    {
+      "archivo": "FI-25-B.png",
+      "pagina": 11,
+      "caja": [
+        1971,
+        3774,
+        2512,
+        4308
+      ]
+    },
+    {
+      "archivo": "FI-25-C.png",
+      "pagina": 11,
+      "caja": [
+        2627,
+        3774,
+        3168,
+        4308
+      ]
+    },
+    {
+      "archivo": "FI-25-D.png",
+      "pagina": 11,
+      "caja": [
+        3286,
+        3772,
+        3827,
+        4306
+      ]
+    },
+    {
+      "archivo": "FI-25-E.png",
+      "pagina": 11,
+      "caja": [
+        3917,
+        3772,
+        4458,
+        4306
+      ]
+    },
+    {
+      "archivo": "FI-26.png",
+      "pagina": 11,
+      "caja": [
+        502,
+        4514,
+        1041,
+        5038
+      ]
+    },
+    {
+      "archivo": "FI-26-A.png",
+      "pagina": 11,
+      "caja": [
+        1310,
+        4514,
+        1849,
+        5038
+      ]
+    },
+    {
+      "archivo": "FI-26-B.png",
+      "pagina": 11,
+      "caja": [
+        1968,
+        4513,
+        2507,
+        5037
+      ]
+    },
+    {
+      "archivo": "FI-26-C.png",
+      "pagina": 11,
+      "caja": [
+        2624,
+        4512,
+        3163,
+        5036
+      ]
+    },
+    {
+      "archivo": "FI-26-D.png",
+      "pagina": 11,
+      "caja": [
+        3283,
+        4510,
+        3822,
+        5034
+      ]
+    },
+    {
+      "archivo": "FI-26-E.png",
+      "pagina": 11,
+      "caja": [
+        3914,
+        4510,
+        4453,
+        5034
+      ]
+    },
+    {
+      "archivo": "FI-27.png",
+      "pagina": 11,
+      "caja": [
+        501,
+        5253,
+        1038,
+        5785
+      ]
+    },
+    {
+      "archivo": "FI-27-A.png",
+      "pagina": 11,
+      "caja": [
+        1312,
+        5252,
+        1849,
+        5784
+      ]
+    },
+    {
+      "archivo": "FI-27-B.png",
+      "pagina": 11,
+      "caja": [
+        1969,
+        5252,
+        2506,
+        5784
+      ]
+    },
+    {
+      "archivo": "FI-27-C.png",
+      "pagina": 11,
+      "caja": [
+        2624,
+        5251,
+        3161,
+        5783
+      ]
+    },
+    {
+      "archivo": "FI-27-D.png",
+      "pagina": 11,
+      "caja": [
+        3284,
+        5250,
+        3821,
+        5782
+      ]
+    },
+    {
+      "archivo": "FI-27-E.png",
+      "pagina": 11,
+      "caja": [
+        3914,
+        5249,
+        4451,
+        5781
+      ]
+    },
+    {
+      "archivo": "DESP-28.png",
+      "pagina": 12,
+      "caja": [
+        689,
+        3255,
+        1095,
+        3585
+      ]
+    },
+    {
+      "archivo": "DESP-28-A.png",
+      "pagina": 12,
+      "caja": [
+        1561,
+        3260,
+        1967,
+        3590
+      ],
+      "excluir": [
+        [
+          1936,
+          3260,
+          1967,
+          3590
+        ]
+      ]
+    },
+    {
+      "archivo": "DESP-28-B.png",
+      "pagina": 12,
+      "caja": [
+        1920,
+        3260,
+        2326,
+        3590
+      ],
+      "excluir": [
+        [
+          1920,
+          3260,
+          1929,
+          3590
+        ],
+        [
+          2317,
+          3260,
+          2326,
+          3590
+        ]
+      ]
+    },
+    {
+      "archivo": "DESP-28-C.png",
+      "pagina": 12,
+      "caja": [
+        2275,
+        3260,
+        2681,
+        3590
+      ],
+      "excluir": [
+        [
+          2275,
+          3260,
+          2310,
+          3590
+        ],
+        [
+          2646,
+          3260,
+          2681,
+          3590
+        ]
+      ]
+    },
+    {
+      "archivo": "DESP-28-D.png",
+      "pagina": 12,
+      "caja": [
+        2581,
+        3260,
+        2987,
+        3590
+      ],
+      "excluir": [
+        [
+          2581,
+          3260,
+          2640,
+          3590
+        ],
+        [
+          2928,
+          3260,
+          2987,
+          3590
+        ]
+      ]
+    },
+    {
+      "archivo": "DESP-28-E.png",
+      "pagina": 12,
+      "caja": [
+        2897,
+        3260,
+        3303,
+        3590
+      ],
+      "excluir": [
+        [
+          2897,
+          3260,
+          2922,
+          3590
+        ]
+      ]
+    },
+    {
+      "archivo": "DESP-29.png",
+      "pagina": 12,
+      "caja": [
+        683,
+        4436,
+        1089,
+        4766
+      ]
+    },
+    {
+      "archivo": "DESP-29-A.png",
+      "pagina": 12,
+      "caja": [
+        1556,
+        4435,
+        1962,
+        4765
+      ],
+      "excluir": [
+        [
+          1931,
+          4435,
+          1962,
+          4765
+        ]
+      ]
+    },
+    {
+      "archivo": "DESP-29-B.png",
+      "pagina": 12,
+      "caja": [
+        1915,
+        4435,
+        2321,
+        4765
+      ],
+      "excluir": [
+        [
+          1915,
+          4435,
+          1923,
+          4765
+        ],
+        [
+          2312,
+          4435,
+          2321,
+          4765
+        ]
+      ]
+    },
+    {
+      "archivo": "DESP-29-C.png",
+      "pagina": 12,
+      "caja": [
+        2269,
+        4435,
+        2675,
+        4765
+      ],
+      "excluir": [
+        [
+          2269,
+          4435,
+          2304,
+          4765
+        ],
+        [
+          2641,
+          4435,
+          2675,
+          4765
+        ]
+      ]
+    },
+    {
+      "archivo": "DESP-29-D.png",
+      "pagina": 12,
+      "caja": [
+        2575,
+        4435,
+        2981,
+        4765
+      ],
+      "excluir": [
+        [
+          2575,
+          4435,
+          2634,
+          4765
+        ],
+        [
+          2923,
+          4435,
+          2981,
+          4765
+        ]
+      ]
+    },
+    {
+      "archivo": "DESP-29-E.png",
+      "pagina": 12,
+      "caja": [
+        2891,
+        4435,
+        3297,
+        4765
+      ],
+      "excluir": [
+        [
+          2891,
+          4435,
+          2916,
+          4765
+        ]
+      ]
+    },
+    {
+      "archivo": "DES-30.png",
+      "pagina": 13,
+      "caja": [
+        492,
+        702,
+        897,
+        1112
+      ]
+    },
+    {
+      "archivo": "DES-30-A.png",
+      "pagina": 13,
+      "caja": [
+        1347,
+        702,
+        1752,
+        1112
+      ]
+    },
+    {
+      "archivo": "DES-30-B.png",
+      "pagina": 13,
+      "caja": [
+        2012,
+        702,
+        2417,
+        1112
+      ]
+    },
+    {
+      "archivo": "DES-30-C.png",
+      "pagina": 13,
+      "caja": [
+        2673,
+        703,
+        3078,
+        1113
+      ]
+    },
+    {
+      "archivo": "DES-30-D.png",
+      "pagina": 13,
+      "caja": [
+        3342,
+        702,
+        3747,
+        1112
+      ]
+    },
+    {
+      "archivo": "DES-30-E.png",
+      "pagina": 13,
+      "caja": [
+        4008,
+        702,
+        4413,
+        1112
+      ]
+    },
+    {
+      "archivo": "DES-31.png",
+      "pagina": 13,
+      "caja": [
+        490,
+        1247,
+        904,
+        1656
+      ]
+    },
+    {
+      "archivo": "DES-31-A.png",
+      "pagina": 13,
+      "caja": [
+        1347,
+        1252,
+        1761,
+        1661
+      ]
+    },
+    {
+      "archivo": "DES-31-B.png",
+      "pagina": 13,
+      "caja": [
+        2010,
+        1251,
+        2424,
+        1660
+      ]
+    },
+    {
+      "archivo": "DES-31-C.png",
+      "pagina": 13,
+      "caja": [
+        2668,
+        1251,
+        3082,
+        1660
+      ]
+    },
+    {
+      "archivo": "DES-31-D.png",
+      "pagina": 13,
+      "caja": [
+        3335,
+        1250,
+        3749,
+        1659
+      ]
+    },
+    {
+      "archivo": "DES-31-E.png",
+      "pagina": 13,
+      "caja": [
+        3999,
+        1252,
+        4413,
+        1661
+      ]
+    },
+    {
+      "archivo": "DES-32.png",
+      "pagina": 13,
+      "caja": [
+        493,
+        1788,
+        897,
+        2196
+      ]
+    },
+    {
+      "archivo": "DES-32-A.png",
+      "pagina": 13,
+      "caja": [
+        1356,
+        1788,
+        1760,
+        2196
+      ]
+    },
+    {
+      "archivo": "DES-32-B.png",
+      "pagina": 13,
+      "caja": [
+        2019,
+        1788,
+        2423,
+        2196
+      ]
+    },
+    {
+      "archivo": "DES-32-C.png",
+      "pagina": 13,
+      "caja": [
+        2676,
+        1788,
+        3080,
+        2196
+      ]
+    },
+    {
+      "archivo": "DES-32-D.png",
+      "pagina": 13,
+      "caja": [
+        3341,
+        1788,
+        3745,
+        2196
+      ]
+    },
+    {
+      "archivo": "DES-32-E.png",
+      "pagina": 13,
+      "caja": [
+        4004,
+        1788,
+        4408,
+        2196
+      ]
+    },
+    {
+      "archivo": "DES-33.png",
+      "pagina": 13,
+      "caja": [
+        495,
+        2329,
+        900,
+        2737
+      ]
+    },
+    {
+      "archivo": "DES-33-A.png",
+      "pagina": 13,
+      "caja": [
+        1349,
+        2328,
+        1754,
+        2736
+      ]
+    },
+    {
+      "archivo": "DES-33-B.png",
+      "pagina": 13,
+      "caja": [
+        2016,
+        2328,
+        2421,
+        2736
+      ]
+    },
+    {
+      "archivo": "DES-33-C.png",
+      "pagina": 13,
+      "caja": [
+        2677,
+        2329,
+        3082,
+        2737
+      ]
+    },
+    {
+      "archivo": "DES-33-D.png",
+      "pagina": 13,
+      "caja": [
+        3345,
+        2328,
+        3750,
+        2736
+      ]
+    },
+    {
+      "archivo": "DES-33-E.png",
+      "pagina": 13,
+      "caja": [
+        4012,
+        2328,
+        4417,
+        2736
+      ]
+    },
+    {
+      "archivo": "DES-34.png",
+      "pagina": 13,
+      "caja": [
+        492,
+        2872,
+        903,
+        3281
+      ]
+    },
+    {
+      "archivo": "DES-34-A.png",
+      "pagina": 13,
+      "caja": [
+        1359,
+        2874,
+        1770,
+        3283
+      ]
+    },
+    {
+      "archivo": "DES-34-B.png",
+      "pagina": 13,
+      "caja": [
+        2018,
+        2874,
+        2429,
+        3283
+      ]
+    },
+    {
+      "archivo": "DES-34-C.png",
+      "pagina": 13,
+      "caja": [
+        2672,
+        2870,
+        3083,
+        3279
+      ]
+    },
+    {
+      "archivo": "DES-34-D.png",
+      "pagina": 13,
+      "caja": [
+        3332,
+        2870,
+        3743,
+        3279
+      ]
+    },
+    {
+      "archivo": "DES-34-E.png",
+      "pagina": 13,
+      "caja": [
+        3990,
+        2874,
+        4401,
+        3283
+      ]
+    },
+    {
+      "archivo": "DES-35.png",
+      "pagina": 13,
+      "caja": [
+        490,
+        3418,
+        903,
+        3817
+      ]
+    },
+    {
+      "archivo": "DES-35-A.png",
+      "pagina": 13,
+      "caja": [
+        1354,
+        3417,
+        1767,
+        3816
+      ]
+    },
+    {
+      "archivo": "DES-35-B.png",
+      "pagina": 13,
+      "caja": [
+        2016,
+        3417,
+        2429,
+        3816
+      ]
+    },
+    {
+      "archivo": "DES-35-C.png",
+      "pagina": 13,
+      "caja": [
+        2672,
+        3418,
+        3085,
+        3817
+      ]
+    },
+    {
+      "archivo": "DES-35-D.png",
+      "pagina": 13,
+      "caja": [
+        3333,
+        3417,
+        3746,
+        3816
+      ]
+    },
+    {
+      "archivo": "DES-35-E.png",
+      "pagina": 13,
+      "caja": [
+        3992,
+        3418,
+        4405,
+        3817
+      ]
+    },
+    {
+      "archivo": "DES-36.png",
+      "pagina": 13,
+      "caja": [
+        489,
+        3958,
+        902,
+        4357
+      ]
+    },
+    {
+      "archivo": "DES-36-A.png",
+      "pagina": 13,
+      "caja": [
+        1349,
+        3957,
+        1762,
+        4356
+      ]
+    },
+    {
+      "archivo": "DES-36-B.png",
+      "pagina": 13,
+      "caja": [
+        2010,
+        3958,
+        2423,
+        4357
+      ]
+    },
+    {
+      "archivo": "DES-36-C.png",
+      "pagina": 13,
+      "caja": [
+        2664,
+        3958,
+        3077,
+        4357
+      ]
+    },
+    {
+      "archivo": "DES-36-D.png",
+      "pagina": 13,
+      "caja": [
+        3326,
+        3957,
+        3739,
+        4356
+      ]
+    },
+    {
+      "archivo": "DES-36-E.png",
+      "pagina": 13,
+      "caja": [
+        3984,
+        3958,
+        4397,
+        4357
+      ]
+    },
+    {
+      "archivo": "DES-37.png",
+      "pagina": 13,
+      "caja": [
+        490,
+        4499,
+        898,
+        4906
+      ]
+    },
+    {
+      "archivo": "DES-37-A.png",
+      "pagina": 13,
+      "caja": [
+        1340,
+        4496,
+        1748,
+        4903
+      ]
+    },
+    {
+      "archivo": "DES-37-B.png",
+      "pagina": 13,
+      "caja": [
+        2003,
+        4497,
+        2411,
+        4904
+      ]
+    },
+    {
+      "archivo": "DES-37-C.png",
+      "pagina": 13,
+      "caja": [
+        2662,
+        4497,
+        3070,
+        4904
+      ]
+    },
+    {
+      "archivo": "DES-37-D.png",
+      "pagina": 13,
+      "caja": [
+        3324,
+        4496,
+        3732,
+        4903
+      ]
+    },
+    {
+      "archivo": "DES-37-E.png",
+      "pagina": 13,
+      "caja": [
+        3984,
+        4497,
+        4392,
+        4904
+      ]
+    },
+    {
+      "archivo": "DES-38.png",
+      "pagina": 13,
+      "caja": [
+        486,
+        5041,
+        898,
+        5441
+      ]
+    },
+    {
+      "archivo": "DES-38-A.png",
+      "pagina": 13,
+      "caja": [
+        1336,
+        5040,
+        1748,
+        5440
+      ]
+    },
+    {
+      "archivo": "DES-38-B.png",
+      "pagina": 13,
+      "caja": [
+        1998,
+        5041,
+        2410,
+        5441
+      ]
+    },
+    {
+      "archivo": "DES-38-C.png",
+      "pagina": 13,
+      "caja": [
+        2653,
+        5042,
+        3065,
+        5442
+      ]
+    },
+    {
+      "archivo": "DES-38-D.png",
+      "pagina": 13,
+      "caja": [
+        3313,
+        5040,
+        3725,
+        5440
+      ]
+    },
+    {
+      "archivo": "DES-38-E.png",
+      "pagina": 13,
+      "caja": [
+        3971,
+        5040,
+        4383,
+        5440
+      ]
+    },
+    {
+      "archivo": "DES-39.png",
+      "pagina": 13,
+      "caja": [
+        484,
+        5583,
+        896,
+        5981
+      ]
+    },
+    {
+      "archivo": "DES-39-A.png",
+      "pagina": 13,
+      "caja": [
+        1330,
+        5582,
+        1742,
+        5980
+      ]
+    },
+    {
+      "archivo": "DES-39-B.png",
+      "pagina": 13,
+      "caja": [
+        1996,
+        5583,
+        2408,
+        5981
+      ]
+    },
+    {
+      "archivo": "DES-39-C.png",
+      "pagina": 13,
+      "caja": [
+        2652,
+        5584,
+        3064,
+        5982
+      ]
+    },
+    {
+      "archivo": "DES-39-D.png",
+      "pagina": 13,
+      "caja": [
+        3313,
+        5582,
+        3725,
+        5980
+      ]
+    },
+    {
+      "archivo": "DES-39-E.png",
+      "pagina": 13,
+      "caja": [
+        3974,
+        5583,
+        4386,
+        5981
+      ]
+    },
+    {
+      "archivo": "DES-40.png",
+      "pagina": 14,
+      "caja": [
+        524,
+        504,
+        935,
+        912
+      ]
+    },
+    {
+      "archivo": "DES-40-A.png",
+      "pagina": 14,
+      "caja": [
+        1389,
+        502,
+        1800,
+        910
+      ]
+    },
+    {
+      "archivo": "DES-40-B.png",
+      "pagina": 14,
+      "caja": [
+        2052,
+        502,
+        2463,
+        910
+      ]
+    },
+    {
+      "archivo": "DES-40-C.png",
+      "pagina": 14,
+      "caja": [
+        2721,
+        502,
+        3132,
+        910
+      ]
+    },
+    {
+      "archivo": "DES-40-D.png",
+      "pagina": 14,
+      "caja": [
+        3388,
+        501,
+        3799,
+        909
+      ]
+    },
+    {
+      "archivo": "DES-40-E.png",
+      "pagina": 14,
+      "caja": [
+        4056,
+        500,
+        4467,
+        908
+      ]
+    },
+    {
+      "archivo": "DES-41.png",
+      "pagina": 14,
+      "caja": [
+        526,
+        1020,
+        937,
+        1429
+      ]
+    },
+    {
+      "archivo": "DES-41-A.png",
+      "pagina": 14,
+      "caja": [
+        1393,
+        1020,
+        1804,
+        1429
+      ]
+    },
+    {
+      "archivo": "DES-41-B.png",
+      "pagina": 14,
+      "caja": [
+        2055,
+        1020,
+        2466,
+        1429
+      ]
+    },
+    {
+      "archivo": "DES-41-C.png",
+      "pagina": 14,
+      "caja": [
+        2720,
+        1019,
+        3131,
+        1428
+      ]
+    },
+    {
+      "archivo": "DES-41-D.png",
+      "pagina": 14,
+      "caja": [
+        3385,
+        1022,
+        3796,
+        1431
+      ]
+    },
+    {
+      "archivo": "DES-41-E.png",
+      "pagina": 14,
+      "caja": [
+        4052,
+        1022,
+        4463,
+        1431
+      ]
+    },
+    {
+      "archivo": "DES-42.png",
+      "pagina": 14,
+      "caja": [
+        526,
+        1540,
+        938,
+        1947
+      ]
+    },
+    {
+      "archivo": "DES-42-A.png",
+      "pagina": 14,
+      "caja": [
+        1392,
+        1539,
+        1804,
+        1946
+      ]
+    },
+    {
+      "archivo": "DES-42-B.png",
+      "pagina": 14,
+      "caja": [
+        2054,
+        1539,
+        2466,
+        1946
+      ]
+    },
+    {
+      "archivo": "DES-42-C.png",
+      "pagina": 14,
+      "caja": [
+        2719,
+        1539,
+        3131,
+        1946
+      ]
+    },
+    {
+      "archivo": "DES-42-D.png",
+      "pagina": 14,
+      "caja": [
+        3384,
+        1538,
+        3796,
+        1945
+      ]
+    },
+    {
+      "archivo": "DES-42-E.png",
+      "pagina": 14,
+      "caja": [
+        4050,
+        1538,
+        4462,
+        1945
+      ]
+    },
+    {
+      "archivo": "DES-43.png",
+      "pagina": 14,
+      "caja": [
+        528,
+        2054,
+        938,
+        2462
+      ]
+    },
+    {
+      "archivo": "DES-43-A.png",
+      "pagina": 14,
+      "caja": [
+        1384,
+        2055,
+        1794,
+        2463
+      ]
+    },
+    {
+      "archivo": "DES-43-B.png",
+      "pagina": 14,
+      "caja": [
+        2048,
+        2058,
+        2458,
+        2466
+      ]
+    },
+    {
+      "archivo": "DES-43-C.png",
+      "pagina": 14,
+      "caja": [
+        2715,
+        2053,
+        3125,
+        2461
+      ]
+    },
+    {
+      "archivo": "DES-43-D.png",
+      "pagina": 14,
+      "caja": [
+        3382,
+        2056,
+        3792,
+        2464
+      ]
+    },
+    {
+      "archivo": "DES-43-E.png",
+      "pagina": 14,
+      "caja": [
+        4051,
+        2056,
+        4461,
+        2464
+      ]
+    },
+    {
+      "archivo": "DES-44.png",
+      "pagina": 14,
+      "caja": [
+        528,
+        2572,
+        939,
+        2980
+      ]
+    },
+    {
+      "archivo": "DES-44-A.png",
+      "pagina": 14,
+      "caja": [
+        1398,
+        2570,
+        1809,
+        2978
+      ]
+    },
+    {
+      "archivo": "DES-44-B.png",
+      "pagina": 14,
+      "caja": [
+        2059,
+        2570,
+        2470,
+        2978
+      ]
+    },
+    {
+      "archivo": "DES-44-C.png",
+      "pagina": 14,
+      "caja": [
+        2723,
+        2571,
+        3134,
+        2979
+      ]
+    },
+    {
+      "archivo": "DES-44-D.png",
+      "pagina": 14,
+      "caja": [
+        3386,
+        2569,
+        3797,
+        2977
+      ]
+    },
+    {
+      "archivo": "DES-44-E.png",
+      "pagina": 14,
+      "caja": [
+        4050,
+        2569,
+        4461,
+        2977
+      ]
+    },
+    {
+      "archivo": "DES-45.png",
+      "pagina": 14,
+      "caja": [
+        530,
+        3090,
+        940,
+        3497
+      ]
+    },
+    {
+      "archivo": "DES-45-A.png",
+      "pagina": 14,
+      "caja": [
+        1394,
+        3090,
+        1804,
+        3497
+      ]
+    },
+    {
+      "archivo": "DES-45-B.png",
+      "pagina": 14,
+      "caja": [
+        2055,
+        3090,
+        2465,
+        3497
+      ]
+    },
+    {
+      "archivo": "DES-45-C.png",
+      "pagina": 14,
+      "caja": [
+        2719,
+        3090,
+        3129,
+        3497
+      ]
+    },
+    {
+      "archivo": "DES-45-D.png",
+      "pagina": 14,
+      "caja": [
+        3382,
+        3088,
+        3792,
+        3495
+      ]
+    },
+    {
+      "archivo": "DES-45-E.png",
+      "pagina": 14,
+      "caja": [
+        4048,
+        3087,
+        4458,
+        3494
+      ]
+    },
+    {
+      "archivo": "DES-46.png",
+      "pagina": 14,
+      "caja": [
+        529,
+        3606,
+        936,
+        4012
+      ]
+    },
+    {
+      "archivo": "DES-46-A.png",
+      "pagina": 14,
+      "caja": [
+        1388,
+        3606,
+        1795,
+        4012
+      ]
+    },
+    {
+      "archivo": "DES-46-B.png",
+      "pagina": 14,
+      "caja": [
+        2050,
+        3606,
+        2457,
+        4012
+      ]
+    },
+    {
+      "archivo": "DES-46-C.png",
+      "pagina": 14,
+      "caja": [
+        2713,
+        3606,
+        3120,
+        4012
+      ]
+    },
+    {
+      "archivo": "DES-46-D.png",
+      "pagina": 14,
+      "caja": [
+        3378,
+        3605,
+        3785,
+        4011
+      ]
+    },
+    {
+      "archivo": "DES-46-E.png",
+      "pagina": 14,
+      "caja": [
+        4043,
+        3604,
+        4450,
+        4010
+      ]
+    },
+    {
+      "archivo": "DES-47.png",
+      "pagina": 14,
+      "caja": [
+        530,
+        4125,
+        940,
+        4532
+      ]
+    },
+    {
+      "archivo": "DES-47-A.png",
+      "pagina": 14,
+      "caja": [
+        1392,
+        4125,
+        1802,
+        4532
+      ]
+    },
+    {
+      "archivo": "DES-47-B.png",
+      "pagina": 14,
+      "caja": [
+        2050,
+        4125,
+        2460,
+        4532
+      ]
+    },
+    {
+      "archivo": "DES-47-C.png",
+      "pagina": 14,
+      "caja": [
+        2710,
+        4121,
+        3120,
+        4528
+      ]
+    },
+    {
+      "archivo": "DES-47-D.png",
+      "pagina": 14,
+      "caja": [
+        3369,
+        4121,
+        3779,
+        4528
+      ]
+    },
+    {
+      "archivo": "DES-47-E.png",
+      "pagina": 14,
+      "caja": [
+        4031,
+        4120,
+        4441,
+        4527
+      ]
+    },
+    {
+      "archivo": "DES-48.png",
+      "pagina": 14,
+      "caja": [
+        530,
+        4640,
+        939,
+        5045
+      ]
+    },
+    {
+      "archivo": "DES-48-A.png",
+      "pagina": 14,
+      "caja": [
+        1390,
+        4640,
+        1799,
+        5045
+      ]
+    },
+    {
+      "archivo": "DES-48-B.png",
+      "pagina": 14,
+      "caja": [
+        2050,
+        4640,
+        2459,
+        5045
+      ]
+    },
+    {
+      "archivo": "DES-48-C.png",
+      "pagina": 14,
+      "caja": [
+        2710,
+        4640,
+        3119,
+        5045
+      ]
+    },
+    {
+      "archivo": "DES-48-D.png",
+      "pagina": 14,
+      "caja": [
+        3370,
+        4639,
+        3779,
+        5044
+      ]
+    },
+    {
+      "archivo": "DES-48-E.png",
+      "pagina": 14,
+      "caja": [
+        4033,
+        4638,
+        4442,
+        5043
+      ]
+    },
+    {
+      "archivo": "DES-49.png",
+      "pagina": 14,
+      "caja": [
+        534,
+        5159,
+        943,
+        5563
+      ]
+    },
+    {
+      "archivo": "DES-49-A.png",
+      "pagina": 14,
+      "caja": [
+        1378,
+        5158,
+        1787,
+        5562
+      ]
+    },
+    {
+      "archivo": "DES-49-B.png",
+      "pagina": 14,
+      "caja": [
+        2042,
+        5158,
+        2451,
+        5562
+      ]
+    },
+    {
+      "archivo": "DES-49-C.png",
+      "pagina": 14,
+      "caja": [
+        2706,
+        5158,
+        3115,
+        5562
+      ]
+    },
+    {
+      "archivo": "DES-49-D.png",
+      "pagina": 14,
+      "caja": [
+        3372,
+        5157,
+        3781,
+        5561
+      ]
+    },
+    {
+      "archivo": "DES-49-E.png",
+      "pagina": 14,
+      "caja": [
+        4038,
+        5156,
+        4447,
+        5560
+      ]
+    },
+    {
+      "archivo": "LCP-50.png",
+      "pagina": 15,
+      "caja": [
+        1259,
+        2685,
+        2572,
+        3434
+      ]
+    },
+    {
+      "archivo": "LC-51.png",
+      "pagina": 16,
+      "caja": [
+        357,
+        640,
+        1633,
+        1798
+      ]
+    },
+    {
+      "archivo": "LC-52.png",
+      "pagina": 16,
+      "caja": [
+        2569,
+        643,
+        3975,
+        1822
+      ]
+    },
+    {
+      "archivo": "LC-53.png",
+      "pagina": 16,
+      "caja": [
+        136,
+        2473,
+        1846,
+        3761
+      ]
+    },
+    {
+      "archivo": "LC-54.png",
+      "pagina": 16,
+      "caja": [
+        2288,
+        2558,
+        4244,
+        3766
+      ],
+      "excluir": [
+        [
+          4169,
+          2648,
+          4225,
+          2721
+        ],
+        [
+          4168,
+          2948,
+          4225,
+          3021
+        ],
+        [
+          4169,
+          2849,
+          4230,
+          2920
+        ],
+        [
+          4163,
+          2558,
+          4230,
+          2620
+        ],
+        [
+          4167,
+          2748,
+          4230,
+          2821
+        ]
+      ]
+    },
+    {
+      "archivo": "LC-55.png",
+      "pagina": 16,
+      "caja": [
+        419,
+        4395,
+        1545,
+        6051
+      ]
+    },
+    {
+      "archivo": "LC-56.png",
+      "pagina": 16,
+      "caja": [
+        2555,
+        4495,
+        3953,
+        6037
+      ]
+    },
+    {
+      "archivo": "LC-57.png",
+      "pagina": 17,
+      "caja": [
+        159,
+        1206,
+        1655,
+        2159
+      ]
+    },
+    {
+      "archivo": "LC-58.png",
+      "pagina": 17,
+      "caja": [
+        2271,
+        875,
+        4067,
+        2127
+      ]
+    },
+    {
+      "archivo": "LC-59.png",
+      "pagina": 17,
+      "caja": [
+        171,
+        2867,
+        1784,
+        4193
+      ],
+      "excluir": [
+        [
+          1597,
+          3040,
+          1612,
+          3059
+        ]
+      ]
+    },
+    {
+      "archivo": "LC-60.png",
+      "pagina": 17,
+      "caja": [
+        2326,
+        2909,
+        4110,
+        4167
+      ]
+    },
+    {
+      "archivo": "LC-61.png",
+      "pagina": 17,
+      "caja": [
+        1187,
+        4721,
+        3047,
+        6067
+      ]
+    },
+    {
+      "archivo": "LC-62.png",
+      "pagina": 18,
+      "caja": [
+        209,
+        1027,
+        1779,
+        2456
+      ]
+    },
+    {
+      "archivo": "LC-63.png",
+      "pagina": 18,
+      "caja": [
+        2342,
+        858,
+        4077,
+        2422
+      ]
+    },
+    {
+      "archivo": "LC-64.png",
+      "pagina": 18,
+      "caja": [
+        265,
+        3464,
+        2022,
+        5231
+      ]
+    },
+    {
+      "archivo": "LC-65.png",
+      "pagina": 18,
+      "caja": [
+        2571,
+        3183,
+        4506,
+        5211
+      ],
+      "excluir": [
+        [
+          4284,
+          3186,
+          4342,
+          3259
+        ],
+        [
+          4287,
+          3385,
+          4349,
+          3458
+        ],
+        [
+          4288,
+          3484,
+          4346,
+          3557
+        ],
+        [
+          4465,
+          3482,
+          4506,
+          3553
+        ],
+        [
+          4283,
+          3285,
+          4347,
+          3358
+        ],
+        [
+          4468,
+          3382,
+          4506,
+          3454
+        ],
+        [
+          4465,
+          3283,
+          4506,
+          3354
+        ],
+        [
+          4420,
+          3383,
+          4470,
+          3455
+        ],
+        [
+          4410,
+          3185,
+          4464,
+          3256
+        ],
+        [
+          4418,
+          3284,
+          4469,
+          3355
+        ],
+        [
+          4418,
+          3483,
+          4468,
+          3554
+        ],
+        [
+          4464,
+          3183,
+          4499,
+          3254
+        ],
+        [
+          4366,
+          3319,
+          4402,
+          3339
+        ],
+        [
+          4368,
+          3418,
+          4404,
+          3439
+        ],
+        [
+          4360,
+          3219,
+          4396,
+          3240
+        ],
+        [
+          4364,
+          3518,
+          4401,
+          3538
+        ],
+        [
+          2731,
+          4629,
+          2747,
+          4643
+        ]
+      ]
+    },
+    {
+      "archivo": "NO-57.png",
+      "pagina": 39,
+      "caja": [
+        435,
+        647,
+        2176,
+        930
+      ]
+    },
+    {
+      "archivo": "NO-58.png",
+      "pagina": 39,
+      "caja": [
+        434,
+        1312,
+        2289,
+        1590
+      ]
+    },
+    {
+      "archivo": "NO-59.png",
+      "pagina": 39,
+      "caja": [
+        380,
+        1934,
+        2240,
+        2213
+      ]
+    },
+    {
+      "archivo": "NO-60.png",
+      "pagina": 39,
+      "caja": [
+        414,
+        2644,
+        2688,
+        2960
+      ]
+    },
+    {
+      "archivo": "NO-61.png",
+      "pagina": 39,
+      "caja": [
+        537,
+        3358,
+        1525,
+        3868
+      ]
+    },
+    {
+      "archivo": "NO-62.png",
+      "pagina": 39,
+      "caja": [
+        436,
+        4133,
+        1651,
+        4672
+      ]
+    },
+    {
+      "archivo": "NO-63.png",
+      "pagina": 39,
+      "caja": [
+        429,
+        4985,
+        1672,
+        5628
+      ]
+    },
+    {
+      "archivo": "NO-64.png",
+      "pagina": 40,
+      "caja": [
+        813,
+        783,
+        1891,
+        1265
+      ]
+    },
+    {
+      "archivo": "NO-65.png",
+      "pagina": 40,
+      "caja": [
+        511,
+        1689,
+        1799,
+        2071
+      ]
+    },
+    {
+      "archivo": "NO-66.png",
+      "pagina": 40,
+      "caja": [
+        504,
+        2903,
+        1725,
+        3758
+      ]
+    },
+    {
+      "archivo": "NP-75.png",
+      "pagina": 42,
+      "caja": [
+        430,
+        5393,
+        2833,
+        5848
+      ]
+    },
+    {
+      "archivo": "NP-76.png",
+      "pagina": 43,
+      "caja": [
+        390,
+        610,
+        2766,
+        1085
+      ]
+    },
+    {
+      "archivo": "NP-77.png",
+      "pagina": 43,
+      "caja": [
+        390,
+        1504,
+        2888,
+        1965
+      ]
+    },
+    {
+      "archivo": "NP-78.png",
+      "pagina": 43,
+      "caja": [
+        114,
+        2400,
+        3006,
+        3320
+      ],
+      "excluir": [
+        [
+          114,
+          2400,
+          380,
+          2750
+        ]
+      ]
+    }
+  ]
+}
