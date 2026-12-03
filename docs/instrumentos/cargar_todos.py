@@ -265,12 +265,20 @@ def esperar_estrategias(tests: list[Test], args: argparse.Namespace, usuario: st
     """
     requeridas = {t.estrategia for t in tests}
     avisado = False
+    faltan: set[str] = requeridas  # ultimo conjunto observado
+
+    def vencido() -> bool:
+        if faltan:
+            detalle = f"siguen faltando {', '.join(sorted(faltan))}"
+        else:
+            detalle = "el catalogo completo llego fuera de plazo"
+        print(f"Error: tras {args.espera} s {detalle}. Reinicia el backend despues del reset y vuelve a "
+              "ejecutar sin --reset (o sube --espera).", file=sys.stderr)
+        return False
+
     while True:
-        faltan: set[str] = requeridas
         if restante(limite) <= 0:
-            print(f"Error: tras {args.espera} s siguen faltando {', '.join(sorted(faltan))}. Reinicia el backend "
-                  "despues del reset y vuelve a ejecutar sin --reset.", file=sys.stderr)
-            return False
+            return vencido()
         try:
             token = esperar_backend(args, usuario, clave, limite)
             if token is None:
@@ -285,9 +293,7 @@ def esperar_estrategias(tests: list[Test], args: argparse.Namespace, usuario: st
                   "arrancar: reinicia el backend (./dev.sh o make dev) y se continuara solo.")
             avisado = True
         if time.monotonic() >= limite:
-            print(f"Error: tras {args.espera} s siguen faltando {', '.join(sorted(faltan))}. Reinicia el backend "
-                  "despues del reset y vuelve a ejecutar sin --reset.", file=sys.stderr)
-            return False
+            return vencido()
         time.sleep(min(3.0, restante(limite)))
 
 
