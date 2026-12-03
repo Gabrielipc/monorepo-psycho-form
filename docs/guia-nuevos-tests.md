@@ -144,6 +144,8 @@ Notas:
 
 Un script de carga que encadene estas llamadas (por ejemplo, a partir de un CSV de ítems) es la forma reproducible de dar de alta un test grande. Guárdalo con los materiales del test, fuera de `supabase/`, y no lo conviertas en una migración.
 
+Para cargar varios tests desde una base limpia con un solo comando, consulta [docs/instrumentos/README.md](instrumentos/README.md) y registra el cargador del test nuevo en `docs/instrumentos/cargar_todos.py`.
+
 ---
 
 ## 5. Cómo se califica
