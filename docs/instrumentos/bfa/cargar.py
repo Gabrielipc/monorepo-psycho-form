@@ -4,15 +4,16 @@
 Lee los artefactos en docs/instrumentos/bfa/:
   - subtests.json
   - items/<SUB>.csv (todos los subtests excepto FV)
-  - claves.csv
-  - instrucciones/<SUB>.md (los 13 subtests)
+  - claves.csv (solo los 13 subtests puntuables; los de practica no llevan clave)
+  - instrucciones/<SUB>.md (los 16 subtests: 13 puntuables y 3 de practica)
   - baremos.csv
 
 Crea (o reutiliza) el test BFA, agrega una version en BORRADOR usando la estrategia
-BFA_1992, carga los 13 subtests en orden, sus items, opciones, imagenes (via multipart
-con stdlib), reglas CLAVE_ITEM, claves de respuesta, 18 escalas (sin subtest) y 18
-baremos NIC92-<factor> con sus rangos. Con --aprobar la aprueba y con --publicar
-ademas la publica.
+BFA_1992, carga los 16 subtests en orden (incluyendo FIP, DESP y LCP de practica sin
+limite de tiempo), sus items, opciones, imagenes (via multipart con stdlib), reglas
+CLAVE_ITEM, claves de respuesta (en los puntuables), 18 escalas (sin subtest) y 18
+baremos NIC92-<factor> con sus rangos (con soporte decimal). Con --aprobar la aprueba
+y con --publicar ademas la publica.
 
 Uso:
   Validacion offline:
@@ -37,6 +38,7 @@ import urllib.error
 import urllib.request
 import uuid
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -44,8 +46,8 @@ BASE_DIR = Path(__file__).resolve().parent
 TEST_CODE = "BFA"
 TEST_NAME = "Batería Factorial de Aptitudes"
 TEST_DESCRIPTION = (
-    "Batería Factorial de Aptitudes (J. Manzione) con 13 subtests y 18 factores "
-    "baremados según las Normas Nacionales de Nicaragua 1992."
+    "Batería Factorial de Aptitudes (J. Manzione) con 13 subtests puntuables, "
+    "3 subtests de práctica y 18 factores baremados según las Normas Nacionales de Nicaragua 1992."
 )
 STRATEGY_CODE = "BFA_1992"
 
@@ -71,8 +73,11 @@ MAXIMOS_TEORICOS = {
 }
 
 ENUNCIADOS_FIJOS = {
+    "FIP": "Seleccione la figura idéntica al modelo",
     "FI": "Seleccione la figura idéntica al modelo",
+    "DESP": "Seleccione la(s) figura(s) que, desplazadas o giradas en el plano, coinciden con el modelo",
     "DES": "Seleccione la(s) figura(s) que, desplazadas o giradas en el plano, coinciden con el modelo",
+    "LCP": "¿Cuántos ladrillos o cubos hay en el montón?",
     "LC": "¿Cuántos ladrillos o cubos hay en el montón?",
 }
 
@@ -197,10 +202,14 @@ class DatosBFA:
     baremos: dict[str, list[dict]]
 
 
+def es_subtest_practica(subtest: dict) -> bool:
+    return bool(subtest.get("practica")) or (subtest.get("regla") or {}).get("modo") == "PRACTICA"
+
+
 def imagenes_requeridas(subtests: list[dict]) -> set[str]:
     requeridas: set[str] = set()
     por_codigo = {s["codigo"]: s for s in subtests}
-    for code in ("FI", "DES"):
+    for code in ("FIP", "FI", "DESP", "DES"):
         sub = por_codigo[code]
         inicio, fin = sub["items"]
         for num in range(inicio, fin + 1):
@@ -208,8 +217,10 @@ def imagenes_requeridas(subtests: list[dict]) -> set[str]:
             requeridas.add(f"{base}.png")
             for opt in sub["opciones"]:
                 requeridas.add(f"{base}-{opt}.png")
-    for num in range(por_codigo["LC"]["items"][0], por_codigo["LC"]["items"][1] + 1):
-        requeridas.add(f"LC-{num:02d}.png")
+    for code in ("LCP", "LC"):
+        sub = por_codigo[code]
+        for num in range(sub["items"][0], sub["items"][1] + 1):
+            requeridas.add(f"{code}-{num:02d}.png")
     for num in range(por_codigo["NO"]["items"][0], por_codigo["NO"]["items"][1] + 1):
         requeridas.add(f"NO-{num:02d}.png")
     for num in range(75, 79):
@@ -283,7 +294,9 @@ def leer_items_subtest(subtest: dict, ruta: Path, errores: list[str]) -> list[di
             enunciado = row[1].strip()
             opciones = {opt: row[2 + idx].strip() for idx, opt in enumerate(subtest["opciones"])}
 
-            if codigo not in ("FI", "DES", "LC", "NO") and not (codigo == "NP" and 75 <= numero <= 78):
+            if codigo not in ("FIP", "FI", "DESP", "DES", "LCP", "LC", "NO") and not (
+                codigo == "NP" and 75 <= numero <= 78
+            ):
                 if not enunciado:
                     errores.append(f"{ruta}:{num_linea} ({codigo}-{numero:02d}): falta enunciado")
 
@@ -316,6 +329,16 @@ def leer_items_subtest(subtest: dict, ruta: Path, errores: list[str]) -> list[di
     return filas
 
 
+PASO_DECIMAL = Decimal("0.01")
+
+
+def _parse_decimal(raw: str) -> Decimal:
+    valor = Decimal(raw.strip())
+    if not valor.is_finite():
+        raise InvalidOperation("valor no finito")
+    return valor
+
+
 def leer_baremos(ruta: Path, factores: list[dict], errores: list[str]) -> dict[str, list[dict]]:
     por_factor: dict[str, list[dict]] = {}
     if not ruta.is_file():
@@ -332,11 +355,11 @@ def leer_baremos(ruta: Path, factores: list[dict], errores: list[str]) -> dict[s
             factor = (fila.get("factor") or "").strip()
             categoria = (fila.get("categoria") or "").strip()
             try:
-                minimo = int((fila.get("minimo") or "").strip())
-                maximo = int((fila.get("maximo") or "").strip())
+                minimo = _parse_decimal(fila.get("minimo") or "")
+                maximo = _parse_decimal(fila.get("maximo") or "")
                 percentil = int((fila.get("percentil") or "").strip())
                 orden = int((fila.get("orden") or "").strip())
-            except ValueError:
+            except (ValueError, InvalidOperation):
                 errores.append(f"{ruta}:{num_linea}: valores numericos invalidos {fila}")
                 continue
             if not factor or not categoria:
@@ -363,10 +386,10 @@ def leer_baremos(ruta: Path, factores: list[dict], errores: list[str]) -> dict[s
         if ordenes != list(range(1, len(rangos) + 1)):
             errores.append(f"{ruta}: {factor} tiene ordenes no consecutivos {ordenes}")
             continue
-        if rangos[0]["minimo"] != 0:
+        if rangos[0]["minimo"] != Decimal(0):
             errores.append(f"{ruta}: {factor} debe iniciar en 0 y comienza en {rangos[0]['minimo']}")
         max_esperado = MAXIMOS_TEORICOS.get(factor)
-        if max_esperado is not None and rangos[-1]["maximo"] != max_esperado:
+        if max_esperado is not None and rangos[-1]["maximo"] != Decimal(max_esperado):
             errores.append(
                 f"{ruta}: {factor} debe terminar en {max_esperado} y termina en {rangos[-1]['maximo']}"
             )
@@ -383,7 +406,7 @@ def leer_baremos(ruta: Path, factores: list[dict], errores: list[str]) -> dict[s
                     f"{ruta}: {factor} solape Pc {a['percentil']} [{a['minimo']},{a['maximo']}] "
                     f"con Pc {b['percentil']} [{b['minimo']},{b['maximo']}]"
                 )
-            elif b["minimo"] > a["maximo"] + 1:
+            elif b["minimo"] - a["maximo"] > PASO_DECIMAL:
                 errores.append(
                     f"{ruta}: {factor} hueco entre Pc {a['percentil']} [{a['minimo']},{a['maximo']}] "
                     f"y Pc {b['percentil']} [{b['minimo']},{b['maximo']}]"
@@ -402,8 +425,8 @@ def cargar_y_validar(base_dir: Path, imagenes_dir: Path | None) -> DatosBFA:
     config = json.loads(ruta_subtests.read_text(encoding="utf-8"))
     subtests = config.get("subtests") or []
     factores = config.get("factores") or []
-    if len(subtests) != 13:
-        errores.append(f"{ruta_subtests}: se esperaban 13 subtests y hay {len(subtests)}")
+    if len(subtests) != 16:
+        errores.append(f"{ruta_subtests}: se esperaban 16 subtests y hay {len(subtests)}")
     if len(factores) != 18:
         errores.append(f"{ruta_subtests}: se esperaban 18 factores y hay {len(factores)}")
 
@@ -420,6 +443,20 @@ def cargar_y_validar(base_dir: Path, imagenes_dir: Path | None) -> DatosBFA:
 
     for sub in subtests:
         codigo = sub["codigo"]
+        regla = sub.get("regla") or {}
+        es_practica = es_subtest_practica(sub)
+        if es_practica:
+            if sub.get("practica") is not True:
+                errores.append(f"{ruta_subtests}: subtest de practica {codigo} debe tener 'practica': true")
+            if regla != {"modo": "PRACTICA"}:
+                errores.append(
+                    f"{ruta_subtests}: subtest de practica {codigo} debe tener regla {{\"modo\": \"PRACTICA\"}}"
+                )
+            if sub.get("tiempo_segundos") is not None:
+                errores.append(
+                    f"{ruta_subtests}: subtest de practica {codigo} debe tener tiempo_segundos null"
+                )
+
         ruta_inst = base_dir / "instrucciones" / f"{codigo}.md"
         if not ruta_inst.is_file():
             errores.append(f"Falta archivo de instrucciones de {codigo}: {ruta_inst}")
@@ -427,8 +464,10 @@ def cargar_y_validar(base_dir: Path, imagenes_dir: Path | None) -> DatosBFA:
             texto_inst = ruta_inst.read_text(encoding="utf-8").strip()
             if not texto_inst:
                 errores.append(f"{ruta_inst}: instrucciones vacias")
-            elif codigo == "FV" and "{letra}" not in texto_inst:
-                errores.append(f"{ruta_inst}: falta el marcador '{{letra}}' en las instrucciones de FV")
+            elif codigo == "FV" and "{letra}" in texto_inst:
+                errores.append(
+                    f"{ruta_inst}: las instrucciones de FV no deben incluir '{{letra}}' para no revelar la letra antes del inicio"
+                )
             else:
                 instrucciones[codigo] = texto_inst
 
@@ -439,6 +478,9 @@ def cargar_y_validar(base_dir: Path, imagenes_dir: Path | None) -> DatosBFA:
         ruta_items = base_dir / "items" / f"{codigo}.csv"
         items_sub = leer_items_subtest(sub, ruta_items, errores)
         items_por_subtest[codigo] = items_sub
+
+        if es_practica:
+            continue
 
         inicio, fin = sub["items"]
         opciones_validas = set(sub["opciones"])
@@ -555,9 +597,8 @@ def load(
 
     for sub in datos.subtests:
         codigo = sub["codigo"]
+        es_practica = es_subtest_practica(sub)
         instrucciones_sub = datos.instrucciones[codigo]
-        if codigo == "FV":
-            instrucciones_sub = instrucciones_sub.replace("{letra}", letra_fv)
 
         subtest_resp = api.call(
             "POST",
@@ -684,32 +725,34 @@ def load(
                         },
                     )
 
-            clave = datos.claves[(codigo, numero)].strip().upper()
-            if sub["tipo_respuesta"] == "OPCION_MULTIPLE":
-                codigos_clave = ",".join(p.strip() for p in clave.split(",") if p.strip())
-                api.call(
-                    "POST",
-                    f"/items/{item_id}/answer-key",
-                    {
-                        "ruleId": rule_id,
-                        "expectedText": codigos_clave,
-                        "score": 1,
-                        "requiresManualReview": False,
-                    },
-                )
-            else:
-                api.call(
-                    "POST",
-                    f"/items/{item_id}/answer-key",
-                    {
-                        "ruleId": rule_id,
-                        "correctOptionId": option_ids[clave],
-                        "score": 1,
-                        "requiresManualReview": False,
-                    },
-                )
+            if not es_practica:
+                clave = datos.claves[(codigo, numero)].strip().upper()
+                if sub["tipo_respuesta"] == "OPCION_MULTIPLE":
+                    codigos_clave = ",".join(p.strip() for p in clave.split(",") if p.strip())
+                    api.call(
+                        "POST",
+                        f"/items/{item_id}/answer-key",
+                        {
+                            "ruleId": rule_id,
+                            "expectedText": codigos_clave,
+                            "score": 1,
+                            "requiresManualReview": False,
+                        },
+                    )
+                else:
+                    api.call(
+                        "POST",
+                        f"/items/{item_id}/answer-key",
+                        {
+                            "ruleId": rule_id,
+                            "correctOptionId": option_ids[clave],
+                            "score": 1,
+                            "requiresManualReview": False,
+                        },
+                    )
 
-        print(f"  Subtest {codigo}: {len(items_sub)} items cargados")
+        etiqueta = " (practica)" if es_practica else ""
+        print(f"  Subtest {codigo}{etiqueta}: {len(items_sub)} items cargados")
 
     dimension_ids: dict[str, int] = {}
     for order, factor in enumerate(datos.factores, start=1):
@@ -748,12 +791,14 @@ def load(
         )
         baremo_id = int(baremo["id"])
         for rango in datos.baremos[cod_factor]:
+            min_val = rango["minimo"]
+            max_val = rango["maximo"]
             api.call(
                 "POST",
                 f"/baremos/{baremo_id}/ranges",
                 {
-                    "minScore": rango["minimo"],
-                    "maxScore": rango["maximo"],
+                    "minScore": int(min_val) if min_val == min_val.to_integral_value() else float(min_val),
+                    "maxScore": int(max_val) if max_val == max_val.to_integral_value() else float(max_val),
                     "percentile": rango["percentil"],
                     "category": rango["categoria"],
                     "order": rango["orden"],

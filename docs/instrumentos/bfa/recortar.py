@@ -8,7 +8,7 @@ Requisitos:
 
 El script lee las coordenadas deterministas de `recortes.json` (ubicado junto a
 este archivo), orienta verticalmente cada página `cuadernillo-NN.png`, genera
-los 299 recortes en escala de grises optimizados con un ancho máximo de 600 px
+los 324 recortes en escala de grises optimizados con un ancho máximo de 600 px
 conservando la proporción y valida al final que existan todos los archivos
 esperados y que ninguno esté vacío.
 """
@@ -25,16 +25,25 @@ ANCHO_MAXIMO_DEFECTO = 600
 
 
 def esperados_bfa() -> list[str]:
-    """Devuelve la lista exacta de los 299 archivos PNG requeridos."""
+    """Devuelve la lista exacta de los 324 archivos PNG requeridos."""
     archivos: list[str] = []
+    for n in (1, 2):
+        archivos.append(f"FIP-{n:02d}.png")
+        for letra in ("A", "B", "C", "D", "E"):
+            archivos.append(f"FIP-{n:02d}-{letra}.png")
     for n in range(3, 28):
         archivos.append(f"FI-{n:02d}.png")
         for letra in ("A", "B", "C", "D", "E"):
             archivos.append(f"FI-{n:02d}-{letra}.png")
+    for n in (28, 29):
+        archivos.append(f"DESP-{n:02d}.png")
+        for letra in ("A", "B", "C", "D", "E"):
+            archivos.append(f"DESP-{n:02d}-{letra}.png")
     for n in range(30, 50):
         archivos.append(f"DES-{n:02d}.png")
         for letra in ("A", "B", "C", "D", "E"):
             archivos.append(f"DES-{n:02d}-{letra}.png")
+    archivos.append("LCP-50.png")
     for n in range(51, 66):
         archivos.append(f"LC-{n:02d}.png")
     for n in range(57, 67):
@@ -85,7 +94,7 @@ def procesar_recorte(
 
 
 def validar_salida(dir_salida: Path, esperados: list[str]) -> None:
-    """Verifica que existan los 299 archivos y que ninguno esté vacío o en blanco."""
+    """Verifica que existan todos los archivos esperados y que ninguno esté vacío o en blanco."""
     faltantes: list[str] = []
     vacios: list[str] = []
     for nombre in esperados:
@@ -161,7 +170,7 @@ def generar_recortes(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Genera los 299 recortes de la BFA a partir del cuadernillo y recortes.json."
+        description="Genera los 324 recortes de la BFA a partir del cuadernillo y recortes.json."
     )
     parser.add_argument("dir_paginas", type=Path, help="Directorio con cuadernillo-NN.png")
     parser.add_argument("dir_salida", type=Path, help="Directorio de salida para los PNG")

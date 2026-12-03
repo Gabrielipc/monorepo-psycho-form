@@ -284,10 +284,20 @@ class Bfa1992ScoringStrategyTest {
     void fvPendienteYResueltoConNotaOrientativaYConteoPreservandoEnye() {
         ScoringContextBuilder b = fullMiniatureBattery();
         // Respuestas minimas en los demas subtests: CV=2, VOC1=1, VOC2=0 => VOCT=1; R1=1, R2=0 => RT=1
+        // El resto con una fila en blanco para marcarlos como administrados (puntaje 0).
         b.answerOptions(101L, 1001L, 1011L)
+                .answerOptions(201L, 2001L)
+                .answerOptions(301L, 3001L)
+                .answerOptions(401L, 4001L)
+                .answerOptions(501L, 5001L)
                 .answerOptions(601L, 6001L, 6011L)
+                .answerOptions(701L, 7001L)
                 .answerOptions(801L, 8001L, 8011L)
                 .answerOptions(802L, 8002L, 8021L)
+                .answerOptions(901L, 9001L)
+                .answerOptions(1001L, 10001L)
+                .answerOptions(1101L, 11001L)
+                .answerOptions(1201L, 12001L)
                 // FV con texto: palabras repetidas, tildes, diéresis, mayúsculas, saltos de línea, comas, punto y coma, puntos
                 .answerText(1301L, 13001L, "Perro, perro; PÁJARO.\nPingüino\npato, árbol, Pedro");
 
@@ -531,6 +541,101 @@ class Bfa1992ScoringStrategyTest {
         assertThat(itemById(outcome, 401L).score()).isEqualByComparingTo("0");
         assertThat(itemById(outcome, 401L).correct()).isFalse();
         assertThat(itemById(outcome, 1301L).note()).isNull();
+    }
+
+    @Test
+    void practicaSinClaveValidaSinProblemasYNoProduceItemScoreNiDimensiones() {
+        ScoringContextBuilder soloPractica = ScoringContextBuilder.forVersion(1L, Bfa1992ScoringStrategy.CODE)
+                .subtest(99L, "PRAC")
+                .rule(99L, 99L, null, TipoReglaCalificacion.CLAVE_ITEM, 1, "{\"modo\":\"PRACTICA\"}")
+                .item(9901L, 99L, "PRAC-01", TipoRespuesta.OPCION_UNICA)
+                .option(9901L, 99011L, "A").option(9901L, 99012L, "B")
+                .answerOptions(9901L, 1L, 99011L);
+
+        assertThat(strategy.validateConfiguration(soloPractica.configuration())).isEmpty();
+        ScoringOutcome soloOutcome = strategy.score(soloPractica.context());
+        assertThat(soloOutcome.items()).isEmpty();
+        assertThat(soloOutcome.dimensions()).isEmpty();
+        assertThat(soloOutcome.totalDirectScore()).isEqualByComparingTo("0");
+
+        // Incluso si un item de practica tiene clave y respuesta, no genera ItemScore ni aporta a dimensiones
+        ScoringContextBuilder conScored = ScoringContextBuilder.forVersion(2L, Bfa1992ScoringStrategy.CODE)
+                .subtest(99L, "PRAC")
+                .subtest(1L, "VOC1")
+                .rule(99L, 99L, null, TipoReglaCalificacion.CLAVE_ITEM, 1, "{\"modo\":\"PRACTICA\"}")
+                .rule(10L, 1L, null, TipoReglaCalificacion.CLAVE_ITEM, 1,
+                        "{\"factor\":\"VOC1\",\"modo\":\"ACIERTOS\"}")
+                .dimension(1L, "VOC1", null, 1)
+                .item(9901L, 99L, "PRAC-01", TipoRespuesta.OPCION_UNICA)
+                .option(9901L, 99011L, "A").option(9901L, 99012L, "B")
+                .item(9902L, 99L, "PRAC-02", TipoRespuesta.OPCION_UNICA)
+                .option(9902L, 99021L, "A").option(9902L, 99022L, "B")
+                .keyForOption(9902L, 99021L, "1")
+                .answerOptions(9901L, 1L, 99011L)
+                .answerOptions(9902L, 2L, 99021L);
+        addSingleChoiceItem(conScored, 101L, 1L, "VOC1-01");
+        conScored.answerOptions(101L, 3L, 1011L);
+
+        assertThat(strategy.validateConfiguration(conScored.configuration())).isEmpty();
+        ScoringOutcome outcome = strategy.score(conScored.context());
+        assertThat(outcome.items()).extracting(ItemScore::itemId).containsExactly(101L);
+        assertThat(outcome.dimensions()).extracting(DimensionScore::dimensionId).containsExactly(1L);
+        assertThat(byDimension(outcome).get(1L)).isEqualByComparingTo("1");
+        assertThat(outcome.totalDirectScore()).isEqualByComparingTo("1");
+    }
+
+    @Test
+    void practicaConFactorUnidadOLetraProduceProblemaDeValidacion() {
+        ScoringContextBuilder conFactor = ScoringContextBuilder.forVersion(1L, Bfa1992ScoringStrategy.CODE)
+                .subtest(99L, "PRAC_FACT")
+                .rule(99L, 99L, null, TipoReglaCalificacion.CLAVE_ITEM, 1,
+                        "{\"modo\":\"PRACTICA\",\"factor\":\"VOC1\"}")
+                .dimension(1L, "VOC1", null, 1)
+                .item(9901L, 99L, "PRAC-01", TipoRespuesta.OPCION_UNICA)
+                .option(9901L, 99011L, "A").option(9901L, 99012L, "B");
+
+        assertThat(strategy.validateConfiguration(conFactor.configuration()))
+                .singleElement().asString().contains("PRAC_FACT").contains("factor");
+
+        ScoringContextBuilder conUnidadYLetra = ScoringContextBuilder.forVersion(2L, Bfa1992ScoringStrategy.CODE)
+                .subtest(98L, "PRAC_UL")
+                .rule(98L, 98L, null, TipoReglaCalificacion.CLAVE_ITEM, 1,
+                        "{\"modo\":\"PRACTICA\",\"unidad\":\"ITEM\",\"letra\":\"P\"}")
+                .item(9801L, 98L, "PRAC-02", TipoRespuesta.OPCION_UNICA)
+                .option(9801L, 98011L, "A");
+
+        assertThat(strategy.validateConfiguration(conUnidadYLetra.configuration()))
+                .anySatisfy(m -> assertThat(m).contains("PRAC_UL").contains("unidad"))
+                .anySatisfy(m -> assertThat(m).contains("PRAC_UL").contains("letra"));
+    }
+
+    @Test
+    void sesionParcialEnVersionCompletaSoloEmiteFactoresConTodosSusSubtestsRespondidos() {
+        // Sin LC: solo FI, DES y FV tienen filas -> solo S2 y FV (S1 falta porque LC no tiene filas)
+        ScoringContextBuilder sinLc = fullMiniatureBattery()
+                .answerOptions(301L, 3001L, 3011L) // FI: 1 acierto
+                .answerOptions(401L, 4001L, 4011L, 4015L) // DES: +2 => S2 = 2
+                .answerText(1301L, 13001L, "perro, pato")
+                .review(1301L, EstadoRevisionManual.REVISADO, "4"); // FV = 4
+
+        ScoringOutcome outcomeSinLc = strategy.score(sinLc.context());
+        assertThat(outcomeSinLc.dimensions()).extracting(DimensionScore::dimensionId)
+                .containsExactly(5L, 10L); // FV(5), S2(10)
+        assertThat(byDimension(outcomeSinLc).get(5L)).isEqualByComparingTo("4");
+        assertThat(byDimension(outcomeSinLc).get(10L)).isEqualByComparingTo("2");
+        assertThat(outcomeSinLc.totalDirectScore()).isEqualByComparingTo("6"); // FV(4) + S2(2)
+
+        // Con una fila en blanco en LC: ahora FI y LC tienen filas => S1=1 y compuesto ST=3 tambien se emiten
+        sinLc.answerOptions(501L, 5001L);
+        ScoringOutcome outcomeConLc = strategy.score(sinLc.context());
+        assertThat(outcomeConLc.dimensions()).extracting(DimensionScore::dimensionId)
+                .containsExactly(5L, 9L, 10L, 11L); // FV(5), S1(9), S2(10), ST(11)
+        Map<Long, BigDecimal> scores = byDimension(outcomeConLc);
+        assertThat(scores.get(5L)).isEqualByComparingTo("4");
+        assertThat(scores.get(9L)).isEqualByComparingTo("1");
+        assertThat(scores.get(10L)).isEqualByComparingTo("2");
+        assertThat(scores.get(11L)).isEqualByComparingTo("3");
+        assertThat(outcomeConLc.totalDirectScore()).isEqualByComparingTo("7"); // FV(4) + S1(1) + S2(2)
     }
 
     // ---- helpers ----

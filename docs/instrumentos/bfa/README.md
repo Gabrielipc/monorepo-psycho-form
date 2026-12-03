@@ -1,6 +1,6 @@
 # Batería Factorial de Aptitudes (BFA)
 
-Batería de aptitudes intelectuales de J. Manzione para adolescentes desde 14 años y adultos con bachillerato. Tiene 13 pruebas cronometradas que dan 18 factores: 10 directos (VOC1, VOC2, CV, FV, R1, R2, S1, S2, N1, N2) y 8 compuestos (VOCT, RT, ST, NT, EIV, EIC, EIG, AE). Cada factor se convierte en un percentil con las Normas Nacionales de Nicaragua (1992).
+Batería de aptitudes intelectuales de J. Manzione para adolescentes desde 14 años y adultos con bachillerato. Tiene 13 pruebas cronometradas (precedidas por 3 subtests de práctica sin límite de tiempo en las pruebas espaciales) que dan 18 factores: 10 directos (VOC1, VOC2, CV, FV, R1, R2, S1, S2, N1, N2) y 8 compuestos (VOCT, RT, ST, NT, EIV, EIC, EIG, AE). Cada factor se convierte en un percentil con las Normas Nacionales de Nicaragua (1992).
 
 ## Fuentes
 
@@ -35,9 +35,9 @@ El detalle de las erratas transcritas está en [`items/NOTAS.md`](items/NOTAS.md
 | :--- | :--- |
 | Test | `BFA` |
 | Estrategia | `BFA_1992` (`psycho-form/.../scoring/service/strategy/Bfa1992ScoringStrategy.java`) |
-| Subtests | 13, en el orden y con el tiempo del manual. Ver [`subtests.json`](subtests.json) |
-| Ítems | `<SUB>-<nn>` con el número del cuadernillo, sin los ejemplos. En total 281 |
-| Regla | Una `CLAVE_ITEM` por subtest, con parámetros `factor`, `modo` y `unidad` (FV además `letra`) |
+| Subtests | 16 (13 pruebas cronometradas y 3 subtests de práctica sin límite de tiempo antes de FI, DES y LC), en el orden y con los tiempos del manual. Ver [`subtests.json`](subtests.json) |
+| Ítems | `<SUB>-<nn>` con el número del cuadernillo (281 puntuables más 5 de práctica). En total 286 |
+| Regla | Una `CLAVE_ITEM` por subtest: `factor`, `modo` y `unidad` en los puntuables (`FV` además `letra`), y `{"modo": "PRACTICA"}` en `FIP`, `DESP` y `LCP` |
 | Escalas | Las 18, sin subtest |
 | Baremos | 18 (`NIC92-<factor>`), sin criterios de edad ni sexo |
 
@@ -45,8 +45,11 @@ El detalle de las erratas transcritas está en [`items/NOTAS.md`](items/NOTAS.md
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | VOC1 Vocabulario A | 3–37 | 5 min | 1 de 5 | — | VOC1 |
 | VOC2 Vocabulario B | 43–77 | 6 min | 1 de 5 | — | VOC2 |
+| FIP Figuras idénticas — práctica | 1–2 | — | 1 de 5 | modelo + 5 opciones | — (práctica) |
 | FI Figuras idénticas | 3–27 | 3 min | 1 de 5 | modelo + 5 opciones | S1 |
+| DESP Desplazamiento — práctica | 28–29 | — | varias de 5 | modelo + 5 opciones | — (práctica) |
 | DES Desplazamiento | 30–49 | 5 min | varias de 5 | modelo + 5 opciones | S2 |
+| LCP Ladrillos y cubos — práctica | 50 | — | 1 de 5 | montón | — (práctica) |
 | LC Ladrillos y cubos | 51–65 | 3 min 30 s | 1 de 5 | montón | S1 |
 | R1 Razonamiento A | 3–22 | 10 min | 1 de 4 | — | R1 |
 | R2 Razonamiento B | 26–55 | 12 min | 1 de 4 | — | R2 |
@@ -70,7 +73,9 @@ El detalle de las erratas transcritas está en [`items/NOTAS.md`](items/NOTAS.md
 | VOCT, RT, ST, NT | Sumas de sus partes |
 | EIV, EIC, EIG, AE | 2CV + VOCT + FV; 2RT + ST + NT; EIV + EIC; 2RT + CV + VOCT |
 
-El total del intento es EIG. Mientras FV no se revisa, vale 0 y queda pendiente. Al resolverse la revisión, se recalculan FV, EIV y EIG. Si una versión se arma con menos subtests (aplicación parcial), solo se emiten los compuestos que tienen todos sus componentes.
+Los subtests de práctica (`FIP`, `DESP`, `LCP`, con regla `{"modo": "PRACTICA"}`) no llevan clave, no puntúan, no generan `ItemScore` ni cuentan para la disponibilidad de factores.
+
+En aplicación parcial, un factor base solo se emite si **cada** subtest activo no práctica que aporta a él tiene al menos una fila de respuesta en el intento (aunque esté en blanco); si alguno no se aplicó o quedó sin filas de respuesta (por ejemplo `LC` en `S1` o `NM` en `N1`), ese factor base no se emite. Los factores compuestos solo se emiten cuando todos sus componentes se emitieron. El total del intento es `EIG` o, si no se emite, la suma de los factores base emitidos (`0` si ninguno). Mientras `FV` no se revisa, vale 0 y queda pendiente; al resolverse la revisión, se recalculan `FV`, `EIV` y `EIG`.
 
 La clave de FV-01 vale 999 porque el backend no admite un puntaje de revisión mayor que el de la clave.
 
@@ -81,7 +86,7 @@ S2 se cuenta por letra porque la plantilla tiene 44 letras correctas en 20 ítem
 `baremos.py` convierte el XLSX exportado a texto en `baremos.csv`. Los percentiles son los de la tabla (1 a 99). Se aplican estos ajustes, documentados en el script:
 
 - **Extremos.** El rango del percentil más bajo se extiende hasta 0 y el del más alto hasta el máximo teórico (VOC1 35, CV 30, S2 44, EIC 254, AE 200…). FV, EIV y EIG no tienen máximo y llegan hasta 999.
-- **Huecos impresos.** Un puntaje que la tabla no asigna a ningún percentil se queda con el percentil inferior, porque todavía no llega al mínimo del siguiente: RT 26 → 97; ST 50 → 90; EIV 47 → 1 y 101 → 80; EIC 122 → 90 y 129 → 95; EIG 237–238 → 95 y 257 → 97; AE 30 → 1 y 96–104 → 97.
+- **Rangos decimales y huecos impresos.** Cada rango no final llega hasta `minimo_siguiente − 0,01` (por ejemplo, `0`–`1,99` antes de `2`) para cubrir puntajes decimales sin dejar brechas. Con esa misma regla, los huecos impresos en la tabla de 1992 quedan en el percentil inferior porque aún no alcanzan el mínimo del siguiente: RT `26`–`26,99` → Pc 97; ST `50`–`50,99` → Pc 90; EIV `47`–`47,99` → Pc 1 y `101`–`101,99` → Pc 80; EIC `122`–`122,99` → Pc 90 y `129`–`129,99` → Pc 95; EIG `237`–`238,99` → Pc 95 y `257`–`257,99` → Pc 97; AE `30`–`30,99` → Pc 1 y `96`–`104,99` → Pc 97.
 - **Celdas `-`.** Ningún puntaje corresponde a ese percentil.
 
 La tabla no trae criterios de edad ni sexo, así que los baremos se aplican a todos. La hoja de respuestas menciona «notas de rendimiento en función de la edad», pero no se entregaron esas tablas.
@@ -91,14 +96,14 @@ La tabla no trae criterios de edad ni sexo, así que los baremos se aplican a to
 | Archivo | Para qué sirve |
 | :--- | :--- |
 | `subtests.json` | Subtests, tiempos, tipos, parámetros de la regla y los 18 factores |
-| `claves.csv` | Clave (`subtest,numero,clave`). En DES es un conjunto (`"A,E"`) |
-| `items/<SUB>.csv` | Ítems transcritos (`numero,enunciado,A..E`) |
+| `claves.csv` | Clave (`subtest,numero,clave`) de los 13 subtests puntuables. En DES es un conjunto (`"A,E"`); las prácticas no llevan clave |
+| `items/<SUB>.csv` | Ítems transcritos (`numero,enunciado,A..E`), incluidos `FIP`, `DESP` y `LCP` |
 | `items/NOTAS.md` | Erratas del cuadernillo y decisiones de transcripción |
-| `instrucciones/<SUB>.md` | Instrucciones de cada prueba adaptadas a pantalla. En FV, `{letra}` |
-| `recortes.json`, `recortar.py` | Coordenadas y script que generan las 299 imágenes a partir del cuadernillo |
-| `baremos.py`, `baremos.csv` | Normas de Nicaragua 1992 |
+| `instrucciones/<SUB>.md` | Instrucciones de los 16 subtests adaptadas a pantalla. `FV.md` no revela la letra antes de iniciar la prueba |
+| `recortes.json`, `recortar.py` | Coordenadas y script que generan las 324 imágenes a partir del cuadernillo |
+| `baremos.py`, `baremos.csv` | Normas de Nicaragua 1992 con rangos decimales continuos |
 | `cargar.py` | Crea la versión por la API. Con `--aprobar` la aprueba y con `--publicar` además la publica |
-| `simular.py` | Aplica tres protocolos ficticios a una versión publicada y compara los 18 factores y sus percentiles con un cálculo independiente en Python |
+| `simular.py` | Aplica cuatro protocolos ficticios (`alto`, `medio`, `bajo`, `parcial`) a una versión publicada y compara los factores emitidos y sus percentiles con un cálculo independiente en Python |
 
 Las imágenes no se versionan, igual que en el demo anterior: se generan a partir del PDF.
 
@@ -121,24 +126,32 @@ python3 docs/instrumentos/bfa/cargar.py --version 1992-NIC --letra-fv P --imagen
 python3 docs/instrumentos/bfa/simular.py --version-id <id> --participante <uuid>
 ```
 
-`--letra-fv` es obligatoria. Los materiales no dicen qué letra dicta el examinador, así que se elige al cargar, queda en el enunciado de FV-01 y en la regla, y la usa el conteo orientativo. `cargar.py` y `simular.py` usan solo la biblioteca estándar de Python 3.10+.
+`--letra-fv` es obligatoria. Los materiales no dicen qué letra dicta el examinador, así que se elige al cargar; la letra de FV **solo** aparece en el enunciado de `FV-01` al empezar la prueba (no en `instrucciones/FV.md`, para no revelarla antes de que corra el tiempo) y en la regla de calificación, donde la usa el conteo orientativo. `cargar.py` y `simular.py` usan solo la biblioteca estándar de Python 3.10+.
 
 ## Verificación hecha
 
-- `Bfa1992ScoringStrategyTest`: 9 pruebas unitarias puras (batería en miniatura con los 18 factores, N1 conjunto con piso 0, DES por letra, blancos y omisiones, FV pendiente y resuelto, aplicación parcial, validaciones).
-- Carga completa en una base local aislada: 13 subtests, 281 ítems, 299 imágenes, aprobada y publicada sin errores.
-- `simular.py` con los protocolos alto, medio y bajo, con FV resuelto por revisión manual: los 18 factores y los 18 percentiles coinciden con el cálculo independiente en los tres.
+- `Bfa1992ScoringStrategyTest`: 12 pruebas unitarias puras. Cubren la batería en miniatura con los 18 factores, N1 conjunto con piso 0, DES por letra, blancos y omisiones, FV pendiente y resuelto, práctica sin clave, aplicación parcial y validaciones.
+- Carga completa en una base local aislada: 16 subtests, 286 ítems y 324 imágenes, aprobada y publicada sin errores. Los tiempos coinciden con el manual y las prácticas no tienen tiempo.
+- `simular.py`, con sesiones cronometradas, prácticas respondidas y FV resuelto por revisión manual:
+  - En los protocolos alto, medio y bajo, los 18 factores, sus percentiles y el total coinciden con el cálculo independiente.
+  - En el protocolo parcial (FIP, FI, DESP, DES y FV) solo se emiten S2 y FV, sin compuestos.
 
 ### Casos resueltos (protocolos de `simular.py`)
 
-| Factor | Alto | Medio | Bajo |
-| :--- | ---: | ---: | ---: |
-| VOC1 / VOC2 / VOCT | 32 / 32 / 64 | 18 / 18 / 36 | 7 / 7 / 14 |
-| CV / FV | 27 / 58 | 16 / 38 | 6 / 15 |
-| R1 / R2 / RT | 17 / 27 / 44 | 10 / 16 / 26 | 4 / 6 / 10 |
-| S1 / S2 / ST | 34 / 24 / 58 | 21 / 13 / 34 | 8 / 0 / 8 |
-| N1 / N2 / NT | 42 / 14 / 56 | 14 / 12 / 26 | 0 / 4 / 4 |
-| EIV / EIC / EIG / AE | 176 / 202 / 378 / 179 | 106 / 112 / 218 / 104 | 41 / 32 / 73 / 40 |
+| Factor | Alto | Medio | Bajo | Parcial |
+| :--- | ---: | ---: | ---: | ---: |
+| VOC1 / VOC2 / VOCT | 32 / 32 / 64 | 18 / 18 / 36 | 7 / 7 / 14 | — |
+| CV / FV | 27 / 58 | 16 / 38 | 6 / 15 | — / 38 |
+| R1 / R2 / RT | 17 / 27 / 44 | 10 / 16 / 26 | 4 / 6 / 10 | — |
+| S1 / S2 / ST | 34 / 24 / 58 | 21 / 13 / 34 | 8 / 0 / 8 | — / 13 / — |
+| N1 / N2 / NT | 42 / 14 / 56 | 14 / 12 / 26 | 0 / 4 / 4 | — |
+| EIV / EIC / EIG / AE | 176 / 202 / 378 / 179 | 106 / 112 / 218 / 104 | 41 / 32 / 73 / 40 | — |
+| Total | 378 | 218 | 73 | 51 |
+
+## Hallazgos para el núcleo (fuera del alcance de este PR)
+
+1. **Sincronización grupal de inicio y cierre de subtests.** El runtime actual permite que cada participante cierre un subtest y pase al siguiente antes de que termine su tiempo límite, mientras que el manual exige que en aplicaciones grupales todos empiecen y terminen cada prueba a la vez.
+2. **Validación de enteros en revisión manual.** El formulario de revisión manual acepta valores decimales. En `FV` el manual asigna 1 punto por palabra; los rangos decimales del baremo evitan que un decimal quede sin percentil, pero conviene que el formulario o la configuración permita exigir enteros.
 
 ## Pendiente
 

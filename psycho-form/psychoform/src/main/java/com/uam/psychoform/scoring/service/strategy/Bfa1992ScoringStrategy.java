@@ -26,9 +26,16 @@ import org.springframework.stereotype.Component;
  * Estrategia {@code BFA_1992} para la Batería Factorial de Aptitudes (1992).
  *
  * <p>Cada subtest activo toma su configuración de la regla activa de alcance subtest de menor prioridad
- * ({@code factor}, {@code modo}, {@code unidad} y opcional {@code letra}). Calcula los factores base agregando
- * todos los subtests que comparten el mismo {@code factor}, deriva los factores compuestos del manual cuando todos sus
- * componentes están disponibles y emite las escalas en el orden de {@code dimensions()}.
+ * ({@code factor}, {@code modo}, {@code unidad} y opcional {@code letra}). Los subtests con
+ * {@code {"modo": "PRACTICA"}} no requieren clave, no generan {@code ItemScore}, no aportan a ningún factor ni cuentan
+ * para su disponibilidad.
+ *
+ * <p>En aplicación parcial, un subtest sin ninguna fila de respuesta se considera no administrado: un factor base
+ * está disponible solo si cada subtest activo (no práctica) que aporta a ese factor tiene al menos una fila de
+ * respuesta en el intento ({@code context.answer(itemId)} presente, aunque esté en blanco). Calcula los factores base
+ * agregando los subtests que comparten el mismo {@code factor}, deriva los factores compuestos del manual cuando todos
+ * sus componentes están disponibles y emite las escalas en el orden de {@code dimensions()}. {@code totalDirectScore}
+ * toma {@code EIG} si se emite o, en su defecto, la suma de los factores base disponibles ({@code 0} si ninguno).
  */
 @Component
 public class Bfa1992ScoringStrategy implements ScoringStrategy {
@@ -69,7 +76,8 @@ public class Bfa1992ScoringStrategy implements ScoringStrategy {
     private enum Modo {
         ACIERTOS,
         ACIERTOS_MENOS_ERRORES,
-        REVISION_MANUAL
+        REVISION_MANUAL,
+        PRACTICA
     }
 
     private enum Unidad {
@@ -122,7 +130,8 @@ public class Bfa1992ScoringStrategy implements ScoringStrategy {
 
     @Override
     public List<String> validateConfiguration(ScoringConfiguration configuration) {
-        List<String> problems = new ArrayList<>(claveSimple.validateConfiguration(configuration));
+        Set<Long> practiceSubtestIds = findPracticeSubtestIds(configuration);
+        List<String> problems = new ArrayList<>(validateKeys(configuration, practiceSubtestIds));
         Set<String> activeDimensionCodes = configuration.dimensions().stream()
                 .map(ScoringConfiguration.DimensionInfo::code)
                 .collect(Collectors.toSet());
@@ -139,13 +148,14 @@ public class Bfa1992ScoringStrategy implements ScoringStrategy {
                 continue;
             }
             JsonNode params = ruleOpt.get().parameters();
-            String factor = validateFactor(subtest, params, activeDimensionCodes, problems);
             Modo modo = validateModo(subtest, params, problems);
+            String factor = validateFactor(subtest, params, modo, activeDimensionCodes, problems);
             Unidad unidad = validateUnidad(configuration, subtest, params, modo, problems);
             validateLetra(subtest, params, modo, problems);
             validateManualReviewKeys(configuration, subtest, modo, problems);
 
-            if (factor != null && modo != null && (modo != Modo.ACIERTOS_MENOS_ERRORES || unidad != null)) {
+            if (factor != null && modo != null && modo != Modo.PRACTICA
+                    && (modo != Modo.ACIERTOS_MENOS_ERRORES || unidad != null)) {
                 subtestsByFactor.computeIfAbsent(factor, k -> new ArrayList<>())
                         .add(new SubtestConfig(subtest, factor, modo, unidad, null));
             }
@@ -168,30 +178,39 @@ public class Bfa1992ScoringStrategy implements ScoringStrategy {
     @Override
     public ScoringOutcome score(ScoringContext context) {
         ScoringConfiguration configuration = context.configuration();
-        Set<Long> activeSubtestIds = new HashSet<>();
+        Set<Long> activeScoredSubtestIds = new HashSet<>();
         Map<Long, SubtestConfig> configBySubtestId = new LinkedHashMap<>();
+        Map<String, List<Long>> subtestIdsByFactor = new LinkedHashMap<>();
         Map<String, FactorAccumulator> baseAccumulators = new LinkedHashMap<>();
 
         for (ScoringConfiguration.SubtestInfo subtest : configuration.subtests()) {
             if (!subtest.active()) {
                 continue;
             }
-            activeSubtestIds.add(subtest.id());
-            parseSubtestConfig(configuration, subtest).ifPresent(cfg -> {
+            Optional<SubtestConfig> cfgOpt = parseSubtestConfig(configuration, subtest);
+            if (cfgOpt.isPresent()) {
+                SubtestConfig cfg = cfgOpt.get();
+                if (cfg.modo() == Modo.PRACTICA) {
+                    continue;
+                }
                 configBySubtestId.put(subtest.id(), cfg);
+                subtestIdsByFactor.computeIfAbsent(cfg.factor(), k -> new ArrayList<>()).add(subtest.id());
                 baseAccumulators.putIfAbsent(cfg.factor(), new FactorAccumulator(cfg.modeUnit()));
-            });
+            }
+            activeScoredSubtestIds.add(subtest.id());
         }
 
+        Set<Long> administeredSubtestIds = new HashSet<>();
         List<ItemScore> itemScores = new ArrayList<>();
         for (ScoringConfiguration.ItemInfo item : configuration.items()) {
-            if (!activeSubtestIds.contains(item.subtestId())) {
+            if (!activeScoredSubtestIds.contains(item.subtestId())) {
                 continue;
             }
             AnswerSnapshot answer = context.answer(item.id()).orElse(null);
             if (answer == null) {
                 continue;
             }
+            administeredSubtestIds.add(item.subtestId());
             AnswerKey key = configuration.keysByItem().get(item.id());
             if (key == null) {
                 continue;
@@ -206,7 +225,12 @@ public class Bfa1992ScoringStrategy implements ScoringStrategy {
         }
 
         Map<String, BigDecimal> baseScores = new LinkedHashMap<>();
-        baseAccumulators.forEach((factor, acc) -> baseScores.put(factor, acc.total()));
+        baseAccumulators.forEach((factor, acc) -> {
+            List<Long> requiredSubtests = subtestIdsByFactor.getOrDefault(factor, List.of());
+            if (!requiredSubtests.isEmpty() && administeredSubtestIds.containsAll(requiredSubtests)) {
+                baseScores.put(factor, acc.total());
+            }
+        });
 
         Map<String, BigDecimal> allFactorScores = new LinkedHashMap<>(baseScores);
         Map<String, ScoringConfiguration.DimensionInfo> dimensionsByCode = new HashMap<>();
@@ -363,6 +387,44 @@ public class Bfa1992ScoringStrategy implements ScoringStrategy {
                         .thenComparingLong(ScoringConfiguration.RuleInfo::id));
     }
 
+    private static Set<Long> findPracticeSubtestIds(ScoringConfiguration configuration) {
+        Set<Long> ids = new HashSet<>();
+        for (ScoringConfiguration.SubtestInfo subtest : configuration.subtests()) {
+            if (!subtest.active()) {
+                continue;
+            }
+            subtestRule(configuration, subtest.id()).ifPresent(rule -> {
+                JsonNode params = rule.parameters();
+                if (params != null && parseModo(params.path(PARAM_MODO)) == Modo.PRACTICA) {
+                    ids.add(subtest.id());
+                }
+            });
+        }
+        return ids;
+    }
+
+    private List<String> validateKeys(ScoringConfiguration configuration, Set<Long> practiceSubtestIds) {
+        if (configuration.items().isEmpty() || practiceSubtestIds.isEmpty()) {
+            return claveSimple.validateConfiguration(configuration);
+        }
+        List<ScoringConfiguration.ItemInfo> nonPracticeItems = configuration.items().stream()
+                .filter(item -> !practiceSubtestIds.contains(item.subtestId()))
+                .toList();
+        if (nonPracticeItems.isEmpty()) {
+            return List.of();
+        }
+        ScoringConfiguration withoutPractice = new ScoringConfiguration(
+                configuration.versionId(),
+                configuration.strategyCode(),
+                configuration.subtests(),
+                nonPracticeItems,
+                configuration.rules(),
+                configuration.keysByItem(),
+                configuration.matrix(),
+                configuration.dimensions());
+        return claveSimple.validateConfiguration(withoutPractice);
+    }
+
     private static Optional<SubtestConfig> parseSubtestConfig(ScoringConfiguration configuration,
             ScoringConfiguration.SubtestInfo subtest) {
         Optional<ScoringConfiguration.RuleInfo> ruleOpt = subtestRule(configuration, subtest.id());
@@ -373,16 +435,19 @@ public class Bfa1992ScoringStrategy implements ScoringStrategy {
         if (params == null || !params.isObject()) {
             return Optional.empty();
         }
+        Modo modo = parseModo(params.path(PARAM_MODO));
+        if (modo == null) {
+            return Optional.empty();
+        }
+        if (modo == Modo.PRACTICA) {
+            return Optional.of(new SubtestConfig(subtest, null, Modo.PRACTICA, null, null));
+        }
         JsonNode factorNode = params.path(PARAM_FACTOR);
         if (!factorNode.isTextual() || factorNode.asText().isBlank()) {
             return Optional.empty();
         }
         String factor = factorNode.asText();
         if (COMPOSITE_CODES.contains(factor)) {
-            return Optional.empty();
-        }
-        Modo modo = parseModo(params.path(PARAM_MODO));
-        if (modo == null) {
             return Optional.empty();
         }
         Unidad unidad = null;
@@ -407,10 +472,18 @@ public class Bfa1992ScoringStrategy implements ScoringStrategy {
         return Optional.of(new SubtestConfig(subtest, factor, modo, unidad, letra));
     }
 
-    private static String validateFactor(ScoringConfiguration.SubtestInfo subtest, JsonNode params,
+    private static String validateFactor(ScoringConfiguration.SubtestInfo subtest, JsonNode params, Modo modo,
             Set<String> activeDimensionCodes, List<String> problems) {
         JsonNode factorNode = params == null ? null : params.path(PARAM_FACTOR);
-        if (factorNode == null || !factorNode.isTextual() || factorNode.asText().isBlank()) {
+        boolean present = factorNode != null && !factorNode.isMissingNode() && !factorNode.isNull();
+        if (modo == Modo.PRACTICA) {
+            if (present) {
+                problems.add("Subtest " + subtest.code()
+                        + ": el parametro 'factor' no aplica cuando 'modo' es PRACTICA");
+            }
+            return null;
+        }
+        if (!present || !factorNode.isTextual() || factorNode.asText().isBlank()) {
             problems.add("Subtest " + subtest.code()
                     + ": la regla del subtest debe definir 'factor' como texto en parametros");
             return null;
@@ -431,7 +504,7 @@ public class Bfa1992ScoringStrategy implements ScoringStrategy {
         Modo modo = params == null ? null : parseModo(params.path(PARAM_MODO));
         if (modo == null) {
             problems.add("Subtest " + subtest.code()
-                    + ": la regla del subtest debe definir 'modo' valido (ACIERTOS, ACIERTOS_MENOS_ERRORES o REVISION_MANUAL)");
+                    + ": la regla del subtest debe definir 'modo' valido (ACIERTOS, ACIERTOS_MENOS_ERRORES, REVISION_MANUAL o PRACTICA)");
         }
         return modo;
     }
@@ -504,6 +577,7 @@ public class Bfa1992ScoringStrategy implements ScoringStrategy {
             case "ACIERTOS" -> Modo.ACIERTOS;
             case "ACIERTOS_MENOS_ERRORES" -> Modo.ACIERTOS_MENOS_ERRORES;
             case "REVISION_MANUAL" -> Modo.REVISION_MANUAL;
+            case "PRACTICA" -> Modo.PRACTICA;
             default -> null;
         };
     }
