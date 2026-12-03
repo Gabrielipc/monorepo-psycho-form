@@ -244,6 +244,8 @@ def advertir_existentes(tests: list[Test], args: argparse.Namespace, token: str)
 
 
 def main() -> int:
+    # Mantiene el orden de los mensajes cuando la salida se redirige y se mezcla con la de los cargadores.
+    sys.stdout.reconfigure(line_buffering=True)
     args = construir_parser().parse_args()
     try:
         tests = seleccionar(args.tests)
