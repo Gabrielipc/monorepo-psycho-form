@@ -1,7 +1,24 @@
 -- ============================================================================
 -- SEED INSTRUMENTO: Estudio de Valores de Allport (v1.0)
--- Estrategia: MATRIZ_DIMENSIONAL (Opción A: 30 ítems P1 + 60 ítems P2 = 90 ítems)
--- Factores de corrección: TEO +3, ECO -1, EST +4, SOC -3, POL +2, REL -5
+-- ============================================================================
+-- Estrategia : MATRIZ_DIMENSIONAL (Opción A: 30 ítems P1 + 60 ítems P2 = 90 ítems)
+--
+-- FUENTE DE CLAVE Y FACTORES DE CORRECCIÓN:
+--   Allport, G. W., Vernon, P. E., & Lindzey, G. (1960/2001).
+--   "Estudio de Valores" (3.ª ed., adaptación al español, Editorial El Manual Moderno).
+--   - Mapeo de alternativas (Parte I: ítems 1-30; Parte II: situaciones 1-15)
+--     y factores de corrección estándar para equilibrar la media teórica en 40:
+--     TEO (+3), ECO (-1), EST (+4), SOC (-3), POL (+2), REL (-5) -> suma neta = 0.
+--   - Baremos normativos: OMITIDOS intencionalmente en v1.0. Los puntajes
+--     directos corregidos se emiten sin clasificación normativa hasta confirmar
+--     las tablas de percentiles universitarios con el equipo de Psicología.
+--
+-- CARGA MANUAL (supabase db reset solo ejecuta seed.sql):
+--   psql -U postgres -d psychoform_db -f psycho-form/supabase/seed_allport.sql
+--
+-- IDEMPOTENCIA:
+--   Seguro de ejecutar múltiples veces; si el test 'ALLPORT' ya existe,
+--   finaliza sin error ni duplicación de registros.
 -- ============================================================================
 
 BEGIN;
@@ -30,7 +47,6 @@ DECLARE
     v_opt_c          BIGINT;
     v_opt_d          BIGINT;
 
-    v_baremo_id      BIGINT;
     v_orden_p2       INT := 0;
     v_rank           INT;
     v_rank_label     TEXT;
@@ -38,15 +54,15 @@ DECLARE
 
     r_p1             RECORD;
     r_p2             RECORD;
-    r_dim            RECORD;
     v_da             BIGINT;
     v_db             BIGINT;
     v_dc             BIGINT;
     v_dd             BIGINT;
 BEGIN
-    -- 0. Evitar duplicados si ya se ejecutó antes
+    -- 0. Idempotencia: terminar limpiamente si ya fue cargado
     IF EXISTS (SELECT 1 FROM test WHERE codigo_test = 'ALLPORT') THEN
-        RAISE EXCEPTION 'El test ALLPORT ya existe en la base de datos.';
+        RAISE NOTICE 'El test ALLPORT ya existe en la base de datos; se omite la carga sin duplicar datos.';
+        RETURN;
     END IF;
 
     -- 1. Obtener usuario aprobador (prefiere 'psicologa', sino cualquier usuario activo)
@@ -73,7 +89,7 @@ BEGIN
     VALUES (
         'ALLPORT',
         'Estudio de Valores de Allport',
-        'Instrumento psicométrico axiológico (Allport-Vernon-Lindzey) que mide la prominencia relativa de seis valores: Teórico, Económico, Estético, Social, Político y Religioso.',
+        'Instrumento psicométrico axiológico (Allport-Vernon-Lindzey, 3.ª ed.) que mide la prominencia relativa de seis valores: Teórico, Económico, Estético, Social, Político y Religioso.',
         v_actor_id,
         'ACTIVO'
     )
@@ -144,7 +160,7 @@ BEGIN
     VALUES (v_version_id, NULL, 'REL', 'Religioso', 'Búsqueda de unidad espiritual, sentido trascendente del universo y valores místicos o éticos.', 6, 0, 240)
     RETURNING dimension_resultado_id INTO v_dim_rel;
 
-    -- 6. Crear Regla de Calificación con los factores de corrección oficiales de Allport
+    -- 6. Crear Regla de Calificación con factores de corrección y validación de Parte II
     INSERT INTO regla_calificacion (
         version_test_id, subtest_id, item_id, estrategia_calificacion_id,
         tipo_regla, prioridad, activa, estado, parametros, observacion,
@@ -153,8 +169,15 @@ BEGIN
     VALUES (
         v_version_id, NULL, NULL, v_est_matriz_id,
         'OPCION_DIMENSION', 1, TRUE, 'PUBLICADO',
-        '{"ajustes_dimension": {"TEO": 3, "ECO": -1, "EST": 4, "SOC": -3, "POL": 2, "REL": -5}}'::jsonb,
-        'Matriz dimensional oficial de Allport-Vernon-Lindzey con factores de corrección estándar (suma total = 240).',
+        '{
+            "ajustes_dimension": {"TEO": 3, "ECO": -1, "EST": 4, "SOC": -3, "POL": 2, "REL": -5},
+            "grupos_opciones_unicas": {
+                "subtest": "ALLPORT-P2",
+                "patron_grupo": "^(P2-\\d{2})-R\\d$",
+                "tamanio_esperado": 4
+            }
+        }'::jsonb,
+        'Matriz dimensional oficial de Allport-Vernon-Lindzey (3.ª ed.) con factores de corrección estándar (suma total = 240) y validación de alternativas únicas en Parte II.',
         v_actor_id, v_actor_id, CURRENT_TIMESTAMP
     )
     RETURNING regla_calificacion_id INTO v_regla_id;
@@ -233,7 +256,6 @@ BEGIN
         VALUES (v_item_id, 'D', 'En desacuerdo con (a) [0 pts] / Totalmente de acuerdo con (b) [3 pts]', 4)
         RETURNING opcion_id INTO v_opt_d;
 
-        -- Matriz opción-dimensión: 3-0, 2-1, 1-2, 0-3
         INSERT INTO opcion_puntaje_dimension (regla_calificacion_id, opcion_id, dimension_resultado_id, puntaje, peso)
         VALUES
             (v_regla_id, v_opt_a, v_da, 3.00, 1.0000),
@@ -392,41 +414,7 @@ BEGIN
     END LOOP;
 
     -- ========================================================================
-    -- 9. BAREMOS ESTÁNDAR DE ALLPORT (Media = 40) PARA CADA DIMENSIÓN
-    -- ========================================================================
-    FOR r_dim IN
-        SELECT dimension_resultado_id, codigo_dimension, nombre_dimension
-        FROM dimension_resultado
-        WHERE version_test_id = v_version_id
-        ORDER BY orden_presentacion
-    LOOP
-        INSERT INTO baremo (
-            version_test_id, dimension_resultado_id, codigo_baremo, nombre,
-            descripcion, grupo_normativo, vigente_desde, estado,
-            creado_por, aprobado_por, aprobado_en
-        )
-        VALUES (
-            v_version_id, r_dim.dimension_resultado_id,
-            'BAR-ALLPORT-' || r_dim.codigo_dimension,
-            'Baremo Allport - ' || r_dim.nombre_dimension,
-            'Escala normativa estándar del Estudio de Valores de Allport (media teórica = 40).',
-            'Población universitaria general',
-            CURRENT_DATE, 'PUBLICADO',
-            v_actor_id, v_actor_id, CURRENT_TIMESTAMP
-        )
-        RETURNING baremo_id INTO v_baremo_id;
-
-        INSERT INTO rango_baremo (baremo_id, puntaje_minimo, puntaje_maximo, percentil, categoria, interpretacion, recomendacion, orden)
-        VALUES
-            (v_baremo_id, -10.00, 29.99, 10.00, 'Muy Bajo', 'Presencia muy baja de este valor en el perfil axiológico.', 'Considerar áreas complementarias con mayor motivación.', 1),
-            (v_baremo_id,  30.00, 34.99, 25.00, 'Bajo',     'Presencia por debajo del promedio poblacional.',           'No representa un motivador prioritario.', 2),
-            (v_baremo_id,  35.00, 45.99, 50.00, 'Promedio', 'Nivel equilibrado dentro del rango esperado.',             'Perfil balanceado respecto a este valor.', 3),
-            (v_baremo_id,  46.00, 50.99, 75.00, 'Alto',     'Valor predominante por encima del promedio.',              'Factor relevante en la toma de decisiones y vocación.', 4),
-            (v_baremo_id,  51.00, 240.00, 90.00, 'Muy Alto', 'Valor altamente dominante en el perfil axiológico.',       'Eje central de motivación personal y profesional.', 5);
-    END LOOP;
-
-    -- ========================================================================
-    -- 10. PUBLICAR LA VERSIÓN (Congela contenido oficial vía trigger)
+    -- 9. PUBLICAR LA VERSIÓN (Sin baremos hasta validación normativa)
     -- ========================================================================
     UPDATE version_test
     SET estado = 'PUBLICADO',
