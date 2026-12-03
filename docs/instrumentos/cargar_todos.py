@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Carga los tests Thurstone, BFA y Weill por la API del backend con un solo comando.
+
+Orquesta los cargadores de cada carpeta por subprocess. Fases:
+  1. Prevalidacion (no toca nada): opciones requeridas y --solo-validar de cada cargador.
+  2. Con --reset: deja la base limpia (migraciones + base/usuarios.sql) con `supabase db reset` (solo local).
+  3. Espera a que el backend responda al login.
+  4. Ejecuta cada cargador en orden.
+  5. Resumen.
+
+Ejemplo desde base limpia (Supabase y backend corriendo):
+  python3 docs/instrumentos/cargar_todos.py --reset --bfa-imagenes /ruta/bfa --bfa-letra-fv P \
+      --weill-imagenes /ruta/weill
+
+Para agregar un test nuevo basta una entrada en REGISTRO (ver docs/instrumentos/README.md).
+Solo usa la biblioteca estandar de Python 3.10+.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+INSTRUMENTOS_DIR = Path(__file__).resolve().parent
+SUPABASE_WORKDIR = REPO_ROOT / "psycho-form"
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+ESTADOS = ("borrador", "aprobado", "publicado")
+
+
+@dataclass
+class Test:
+    clave: str  # valor de --tests
+    carpeta: str  # subcarpeta de docs/instrumentos con cargar.py
+    prefijo_env: str  # <PREFIJO>_API_USER / _API_PASSWORD / _API_URL
+    codigo_test: str  # codigo del test en la API (GET /tests)
+    args_validar: Callable[[argparse.Namespace], list[str]]
+    args_cargar: Callable[[argparse.Namespace], list[str]]
+    # (atributo de args, nombre de la opcion del CLI) obligatorios en la carga
+    requeridas: list[tuple[str, str]]
+
+
+def _thurstone_validar(a: argparse.Namespace) -> list[str]:
+    return []
+
+
+def _thurstone_cargar(a: argparse.Namespace) -> list[str]:
+    return ["--version", a.thurstone_version]
+
+
+def _bfa_validar(a: argparse.Namespace) -> list[str]:
+    return ["--imagenes", str(a.bfa_imagenes)] if a.bfa_imagenes else []
+
+
+def _bfa_cargar(a: argparse.Namespace) -> list[str]:
+    return ["--version", a.bfa_version, "--letra-fv", a.bfa_letra_fv, "--imagenes", str(a.bfa_imagenes)]
+
+
+def _weill_validar(a: argparse.Namespace) -> list[str]:
+    return ["--imagenes", str(a.weill_imagenes)] if a.weill_imagenes else []
+
+
+def _weill_cargar(a: argparse.Namespace) -> list[str]:
+    return ["--version", a.weill_version, "--imagenes", str(a.weill_imagenes)]
+
+
+# Para agregar un test: una entrada aqui (y sus opciones --<clave>-* en construir_parser si las necesita).
+REGISTRO: list[Test] = [
+    Test("thurstone", "thurstone", "THURSTONE", "THURSTONE", _thurstone_validar, _thurstone_cargar, []),
+    Test("bfa", "bfa", "BFA", "BFA", _bfa_validar, _bfa_cargar,
+         [("bfa_imagenes", "--bfa-imagenes"), ("bfa_letra_fv", "--bfa-letra-fv")]),
+    Test("weill", "weill", "WEILL", "WEILL", _weill_validar, _weill_cargar,
+         [("weill_imagenes", "--weill-imagenes")]),
+]
+
+
+def construir_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--tests", default=",".join(t.clave for t in REGISTRO),
+                   help="claves separadas por comas (por defecto todas: %(default)s)")
+    p.add_argument("--reset", action="store_true",
+                   help="DESTRUCTIVO: deja la base local limpia (migraciones + base/usuarios.sql) antes de cargar")
+    p.add_argument("--si", action="store_true", help="omite la confirmacion interactiva de --reset")
+    p.add_argument("--api", default=os.environ.get("INSTRUMENTOS_API_URL", "http://localhost:8080"))
+    p.add_argument("--estado", choices=ESTADOS, default="publicado",
+                   help="estado final de cada version (por defecto publicado)")
+    p.add_argument("--espera", type=int, default=120, help="segundos a esperar al backend (por defecto 120)")
+    p.add_argument("--solo-validar", action="store_true", help="solo la fase 1 (prevalidacion)")
+    p.add_argument("--thurstone-version", default="1")
+    p.add_argument("--bfa-version", default="1992-NIC")
+    p.add_argument("--bfa-imagenes", type=Path, help="directorio con los recortes PNG de la BFA")
+    p.add_argument("--bfa-letra-fv", help="letra dictada para Fluidez Verbal")
+    p.add_argument("--weill-version", default="A-1")
+    p.add_argument("--weill-imagenes", type=Path, help="directorio con weill-NN.png")
+    return p
+
+
+def fallo(mensaje: str, codigo: int = 1) -> int:
+    print(f"Error: {mensaje}", file=sys.stderr)
+    return codigo
+
+
+def seleccionar(texto: str) -> list[Test]:
+    por_clave = {t.clave: t for t in REGISTRO}
+    claves = [c.strip() for c in texto.split(",") if c.strip()]
+    if not claves:
+        raise ValueError("--tests esta vacio")
+    desconocidas = [c for c in claves if c not in por_clave]
+    if desconocidas:
+        raise ValueError(f"tests desconocidos: {', '.join(desconocidas)} (validos: {', '.join(por_clave)})")
+    vistos: list[str] = []
+    for c in claves:
+        if c not in vistos:
+            vistos.append(c)
+    return [t for t in REGISTRO if t.clave in vistos]  # siempre en el orden del registro
+
+
+def args_estado(estado: str) -> list[str]:
+    return {"borrador": [], "aprobado": ["--aprobar"], "publicado": ["--publicar"]}[estado]
+
+
+def script(t: Test) -> str:
+    return str(INSTRUMENTOS_DIR / t.carpeta / "cargar.py")
+
+
+def entorno(t: Test, args: argparse.Namespace, usuario: str, clave: str) -> dict[str, str]:
+    env = dict(os.environ)
+    env[f"{t.prefijo_env}_API_USER"] = usuario
+    env[f"{t.prefijo_env}_API_PASSWORD"] = clave
+    env[f"{t.prefijo_env}_API_URL"] = args.api
+    return env
+
+
+def ejecutar(cmd: list[str], env: dict[str, str] | None = None) -> int:
+    return subprocess.run(cmd, cwd=REPO_ROOT, env=env).returncode
+
+
+def prevalidar(tests: list[Test], args: argparse.Namespace) -> bool:
+    ok = True
+    for t in tests:
+        faltan = [opt for attr, opt in t.requeridas if not getattr(args, attr)]
+        if faltan:
+            print(f"Error: {t.clave} requiere {', '.join(faltan)}", file=sys.stderr)
+            ok = False
+            continue
+        print(f"== Validando {t.clave} ==")
+        cmd = [sys.executable, script(t), "--solo-validar", *t.args_validar(args)]
+        if ejecutar(cmd) != 0:
+            print(f"Error: la validacion de {t.clave} fallo", file=sys.stderr)
+            ok = False
+    return ok
+
+
+def resetear(args: argparse.Namespace) -> int:
+    try:
+        salida = subprocess.run(["supabase", "--workdir", str(SUPABASE_WORKDIR), "status", "-o", "json"],
+                                capture_output=True, text=True)
+    except FileNotFoundError:
+        return fallo("no se encontro el comando `supabase`; instala la CLI de Supabase para usar --reset")
+    if salida.returncode != 0:
+        return fallo("`supabase status` fallo; inicia Supabase local con `supabase start`.\n" + salida.stderr.strip())
+    try:
+        db_url = json.loads(salida.stdout)["DB_URL"]
+    except (ValueError, KeyError, TypeError):
+        return fallo("no se pudo leer DB_URL de `supabase status -o json`")
+    host = urllib.parse.urlparse(db_url).hostname
+    if host not in LOCAL_HOSTS:
+        return fallo(f"DB_URL apunta a {host!r}, no a una base local; --reset se niega a continuar")
+
+    if not args.si:
+        if not sys.stdin.isatty():
+            return fallo("--reset pide confirmacion y stdin no es interactivo; usa --si")
+        print(f"--reset BORRARA toda la base local ({db_url}) y dejara solo usuarios y catalogos academicos.")
+        if input("Escribe «si» para continuar: ").strip().lower() != "si":
+            return fallo("cancelado por el usuario")
+    print("== Reiniciando la base local ==")
+    codigo = ejecutar(["supabase", "--workdir", str(SUPABASE_WORKDIR), "db", "reset", "--local",
+                       "--sql-paths", "./base/usuarios.sql"])
+    if codigo != 0:
+        return fallo("`supabase db reset` fallo")
+    return 0
+
+
+def pedir(api: str, metodo: str, ruta: str, cuerpo: object | None = None, token: str | None = None):
+    datos = None if cuerpo is None else json.dumps(cuerpo).encode("utf-8")
+    req = urllib.request.Request(api.rstrip("/") + ruta, data=datos, method=metodo)
+    req.add_header("Accept", "application/json")
+    if datos is not None:
+        req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        payload = json.loads(resp.read().decode("utf-8") or "{}")
+    return payload.get("data") if isinstance(payload, dict) and "data" in payload else payload
+
+
+def esperar_backend(args: argparse.Namespace, usuario: str, clave: str) -> str | None:
+    limite = time.monotonic() + args.espera
+    ultimo = ""
+    while True:
+        try:
+            data = pedir(args.api, "POST", "/auth/login", {"username": usuario, "password": clave})
+            token = data.get("accessToken") or data.get("token") or data.get("jwt") if isinstance(data, dict) else None
+            if token:
+                return token
+            ultimo = "el login no devolvio token"
+        except urllib.error.HTTPError as error:
+            ultimo = f"HTTP {error.code}"
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            ultimo = str(getattr(error, "reason", error))
+        if time.monotonic() >= limite:
+            print(f"Error: el backend en {args.api} no respondio al login en {args.espera} s ({ultimo}). "
+                  "Levanta el backend con ./dev.sh o make dev.", file=sys.stderr)
+            return None
+        time.sleep(3)
+
+
+def advertir_existentes(tests: list[Test], args: argparse.Namespace, token: str) -> None:
+    try:
+        existentes = pedir(args.api, "GET", "/tests", token=token) or []
+    except (urllib.error.URLError, OSError, ValueError):
+        return
+    if isinstance(existentes, dict):
+        existentes = existentes.get("content") or existentes.get("items") or []
+    codigos = {(e.get("code") or e.get("codigoTest") or e.get("codigo")) for e in existentes if isinstance(e, dict)}
+    for t in tests:
+        if t.codigo_test in codigos:
+            print(f"Aviso: {t.codigo_test} ya existe; se creara una version nueva "
+                  "(si el numero de version ya existe, la API lo rechazara).")
+
+
+def main() -> int:
+    args = construir_parser().parse_args()
+    try:
+        tests = seleccionar(args.tests)
+    except ValueError as error:
+        return fallo(str(error), 2)
+
+    usuario = os.environ.get("INSTRUMENTOS_API_USER", "psicologa")
+    clave = os.environ.get("INSTRUMENTOS_API_PASSWORD", "Demo2026!")
+
+    print("=== Fase 1: prevalidacion ===")
+    if not prevalidar(tests, args):
+        return fallo("la prevalidacion fallo; no se toco nada", 1)
+    if args.solo_validar:
+        print("Prevalidacion correcta (--solo-validar).")
+        return 0
+
+    if args.reset:
+        print("=== Fase 2: reset de la base local ===")
+        codigo = resetear(args)
+        if codigo != 0:
+            return codigo
+
+    print("=== Fase 3: esperando al backend ===")
+    token = esperar_backend(args, usuario, clave)
+    if token is None:
+        return 1
+
+    if not args.reset:
+        advertir_existentes(tests, args, token)
+
+    print("=== Fase 5: carga de tests ===")
+    cargados: list[str] = []
+    for t in tests:
+        print(f"== Cargando {t.clave} ==")
+        cmd = [sys.executable, script(t), "--api", args.api, *t.args_cargar(args), *args_estado(args.estado)]
+        if ejecutar(cmd, entorno(t, args, usuario, clave)) != 0:
+            pendientes = [x.clave for x in tests if x.clave not in cargados and x is not t]
+            print(f"Error: fallo la carga de {t.clave}. Cargados: {', '.join(cargados) or 'ninguno'}. "
+                  f"Sin cargar: {', '.join(pendientes) or 'ninguno'}.", file=sys.stderr)
+            return 1
+        cargados.append(t.clave)
+
+    print("=== Resumen ===")
+    print(f"Tests cargados ({args.estado}): {', '.join(cargados)}")
+    if "bfa" in cargados:
+        print(f"Recuerda: la letra de Fluidez Verbal es «{args.bfa_letra_fv}». El aplicador no puede leer la regla; "
+              "comunicasela en privado antes de la sesion.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
