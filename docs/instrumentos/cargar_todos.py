@@ -157,8 +157,8 @@ def prevalidar(tests: list[Test], args: argparse.Namespace) -> bool:
             print(f"Error: {t.clave} requiere {', '.join(faltan)}", file=sys.stderr)
             ok = False
             continue
-        version = getattr(args, t.attr_version).strip()
-        if not version or len(version) > MAX_VERSION:
+        version = getattr(args, t.attr_version)
+        if not version.strip() or len(version) > MAX_VERSION:
             print(f"Error: la version de {t.clave} debe tener entre 1 y {MAX_VERSION} caracteres "
                   f"y vino {getattr(args, t.attr_version)!r}", file=sys.stderr)
             ok = False
@@ -205,7 +205,8 @@ def resetear(args: argparse.Namespace) -> int:
     return 0
 
 
-def pedir(api: str, metodo: str, ruta: str, cuerpo: object | None = None, token: str | None = None):
+def pedir(api: str, metodo: str, ruta: str, cuerpo: object | None = None, token: str | None = None,
+          timeout: float = 10.0):
     datos = None if cuerpo is None else json.dumps(cuerpo).encode("utf-8")
     req = urllib.request.Request(api.rstrip("/") + ruta, data=datos, method=metodo)
     req.add_header("Accept", "application/json")
@@ -213,17 +214,22 @@ def pedir(api: str, metodo: str, ruta: str, cuerpo: object | None = None, token:
         req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", "Bearer " + token)
-    with urllib.request.urlopen(req, timeout=10) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         payload = json.loads(resp.read().decode("utf-8") or "{}")
     return payload.get("data") if isinstance(payload, dict) and "data" in payload else payload
 
 
-def esperar_backend(args: argparse.Namespace, usuario: str, clave: str) -> str | None:
-    limite = time.monotonic() + args.espera
+def restante(limite: float) -> float:
+    return max(0.0, limite - time.monotonic())
+
+
+def esperar_backend(args: argparse.Namespace, usuario: str, clave: str, limite: float) -> str | None:
+    """Reintenta el login hasta el instante `limite` (time.monotonic), compartido con la espera del catalogo."""
     ultimo = ""
     while True:
         try:
-            data = pedir(args.api, "POST", "/auth/login", {"username": usuario, "password": clave})
+            data = pedir(args.api, "POST", "/auth/login", {"username": usuario, "password": clave},
+                         timeout=max(1.0, min(10.0, restante(limite))))
             token = data.get("accessToken") or data.get("token") or data.get("jwt") if isinstance(data, dict) else None
             if token:
                 return token
@@ -236,29 +242,30 @@ def esperar_backend(args: argparse.Namespace, usuario: str, clave: str) -> str |
             print(f"Error: el backend en {args.api} no respondio al login en {args.espera} s ({ultimo}). "
                   "Levanta el backend con ./dev.sh o make dev.", file=sys.stderr)
             return None
-        time.sleep(3)
+        time.sleep(min(3.0, restante(limite)))
 
 
-def estrategias_disponibles(args: argparse.Namespace, token: str) -> set[str]:
-    datos = pedir(args.api, "GET", "/scoring/strategies", token=token) or []
+def estrategias_disponibles(args: argparse.Namespace, token: str, limite: float) -> set[str]:
+    datos = pedir(args.api, "GET", "/scoring/strategies", token=token,
+                  timeout=max(1.0, min(10.0, restante(limite)))) or []
     return {(e.get("code") or e.get("codigo")) for e in datos if isinstance(e, dict) and e.get("implemented")}
 
 
-def esperar_estrategias(tests: list[Test], args: argparse.Namespace, usuario: str, clave: str) -> bool:
+def esperar_estrategias(tests: list[Test], args: argparse.Namespace, usuario: str, clave: str,
+                        limite: float) -> bool:
     """El backend registra en el catalogo las estrategias propias (BFA_1992...) solo al arrancar.
 
     Tras un reset de la base hay que reiniciarlo; mientras tanto se espera aqui hasta --espera segundos.
     """
     requeridas = {t.estrategia for t in tests}
-    limite = time.monotonic() + args.espera
     avisado = False
     while True:
         faltan: set[str] = requeridas
         try:
-            token = esperar_backend(args, usuario, clave)
+            token = esperar_backend(args, usuario, clave, limite)
             if token is None:
                 return False
-            faltan = requeridas - estrategias_disponibles(args, token)
+            faltan = requeridas - estrategias_disponibles(args, token, limite)
         except (urllib.error.URLError, OSError, ValueError):
             pass
         if not faltan:
@@ -271,7 +278,7 @@ def esperar_estrategias(tests: list[Test], args: argparse.Namespace, usuario: st
             print(f"Error: tras {args.espera} s siguen faltando {', '.join(sorted(faltan))}. Reinicia el backend "
                   "despues del reset y vuelve a ejecutar sin --reset.", file=sys.stderr)
             return False
-        time.sleep(3)
+        time.sleep(min(3.0, restante(limite)))
 
 
 def advertir_existentes(tests: list[Test], args: argparse.Namespace, token: str) -> None:
@@ -296,6 +303,8 @@ def main() -> int:
         tests = seleccionar(args.tests)
     except ValueError as error:
         return fallo(str(error), 2)
+    for t in REGISTRO:  # se valida y se envia el mismo valor, sin espacios en los extremos
+        setattr(args, t.attr_version, getattr(args, t.attr_version).strip())
 
     usuario = os.environ.get("INSTRUMENTOS_API_USER", "psicologa")
     clave = os.environ.get("INSTRUMENTOS_API_PASSWORD", "Demo2026!")
@@ -318,10 +327,11 @@ def main() -> int:
             return codigo
 
     print("=== Fase 3: esperando al backend ===")
-    token = esperar_backend(args, usuario, clave)
+    limite = time.monotonic() + args.espera  # un solo plazo para el login y el catalogo
+    token = esperar_backend(args, usuario, clave, limite)
     if token is None:
         return 1
-    if not esperar_estrategias(tests, args, usuario, clave):
+    if not esperar_estrategias(tests, args, usuario, clave, limite):
         return 1
 
     if not args.reset:

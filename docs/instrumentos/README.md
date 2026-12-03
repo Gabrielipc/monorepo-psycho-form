@@ -57,6 +57,6 @@ Sin `--reset`, si un test ya existe se avisa y se crea una versión nueva; si el
    - Credenciales en `<PREFIJO>_API_USER` y `<PREFIJO>_API_PASSWORD`.
    - Código de salida distinto de 0 al fallar.
    - Solo biblioteca estándar de Python 3.10+.
-2. Agrega una entrada `Test(...)` a `REGISTRO` en `cargar_todos.py` con: clave, carpeta, prefijo de env, código del test en la API, las funciones que devuelven los argumentos extra para validar y para cargar, y la lista de opciones requeridas en la carga.
+2. Agrega una entrada `Test(...)` a `REGISTRO` en `cargar_todos.py` con: clave, carpeta, prefijo de env, código del test en la API, código de su estrategia de calificación (se comprueba en `GET /scoring/strategies` antes de cargar), nombre del atributo de `args` con su número de versión (por ejemplo `"<clave>_version"`, declarado como `--<clave>-version`), las funciones que devuelven los argumentos extra para validar y para cargar, y la lista de opciones requeridas en la carga.
 3. Si necesita opciones propias (directorios, versión), decláralas en `construir_parser()` con el prefijo `--<clave>-`.
 4. Documenta el test en su carpeta y agrégalo a la tabla de arriba.
