@@ -99,7 +99,7 @@ La tabla no trae criterios de edad ni sexo, así que los baremos se aplican a to
 | `claves.csv` | Clave (`subtest,numero,clave`) de los 13 subtests puntuables. En DES es un conjunto (`"A,E"`); las prácticas no llevan clave |
 | `items/<SUB>.csv` | Ítems transcritos (`numero,enunciado,A..E`), incluidos `FIP`, `DESP` y `LCP` |
 | `items/NOTAS.md` | Erratas del cuadernillo y decisiones de transcripción |
-| `instrucciones/<SUB>.md` | Instrucciones de los 16 subtests adaptadas a pantalla. `FV.md` no revela la letra antes de iniciar la prueba |
+| `instrucciones/<SUB>.md` | Instrucciones de los 16 subtests adaptadas a pantalla. Ni `FV.md` ni el enunciado de `FV-01` revelan la letra: la dicta el examinador al dar la señal de inicio |
 | `recortes.json`, `recortar.py` | Coordenadas y script que generan las 324 imágenes a partir del cuadernillo |
 | `baremos.py`, `baremos.csv` | Normas de Nicaragua 1992 con rangos decimales continuos |
 | `cargar.py` | Crea la versión por la API. Con `--aprobar` la aprueba y con `--publicar` además la publica |
@@ -126,7 +126,7 @@ python3 docs/instrumentos/bfa/cargar.py --version 1992-NIC --letra-fv P --imagen
 python3 docs/instrumentos/bfa/simular.py --version-id <id> --participante <uuid>
 ```
 
-`--letra-fv` es obligatoria. Los materiales no dicen qué letra dicta el examinador, así que se elige al cargar; la letra de FV **solo** aparece en el enunciado de `FV-01` al empezar la prueba (no en `instrucciones/FV.md`, para no revelarla antes de que corra el tiempo) y en la regla de calificación, donde la usa el conteo orientativo. `cargar.py` y `simular.py` usan solo la biblioteca estándar de Python 3.10+.
+`--letra-fv` es obligatoria. Los materiales no dicen qué letra dicta el examinador, así que se elige al cargar. La letra no aparece en ningún texto que vea el participante, porque el backend envía las instrucciones y los enunciados al abrir la evaluación, antes de que empiece el tiempo. Como en la aplicación en papel, el examinador la dicta en voz alta al dar la señal de inicio de FV. Se guarda solo en la regla de calificación, donde la usa el conteo orientativo del revisor. `cargar.py` y `simular.py` usan solo la biblioteca estándar de Python 3.10+.
 
 ## Verificación hecha
 
@@ -152,6 +152,7 @@ python3 docs/instrumentos/bfa/simular.py --version-id <id> --participante <uuid>
 
 1. **Sincronización grupal de inicio y cierre de subtests.** El runtime actual permite que cada participante cierre un subtest y pase al siguiente antes de que termine su tiempo límite, mientras que el manual exige que en aplicaciones grupales todos empiecen y terminen cada prueba a la vez.
 2. **Validación de enteros en revisión manual.** El formulario de revisión manual acepta valores decimales. En `FV` el manual asigna 1 punto por palabra; los rangos decimales del baremo evitan que un decimal quede sin percentil, pero conviene que el formulario o la configuración permita exigir enteros.
+3. **Contenido que se revela al iniciar el subtest.** La evaluación del participante trae desde el principio las instrucciones y los enunciados de todos los subtests. Ningún dato puede quedar oculto hasta que empiece su tiempo. Por eso la letra de FV no puede mostrarse en pantalla y la dicta el examinador en voz alta. Si el núcleo permitiera revelar contenido al iniciar el subtest, la letra podría mostrarse en pantalla al empezar los cinco minutos.
 
 ## Pendiente
 

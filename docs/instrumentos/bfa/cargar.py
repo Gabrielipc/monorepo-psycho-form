@@ -103,6 +103,10 @@ INSTRUCCIONES_GENERALES = (
 
 
 FV_PUNTAJE_MAXIMO = 999
+FV_ENUNCIADO = (
+    "Escriba palabras que empiecen por la letra que el examinador le dictará al dar la señal de inicio, "
+    "una por línea."
+)
 
 
 class ApiError(RuntimeError):
@@ -642,7 +646,10 @@ def load(
                     "code": "FV-01",
                     "itemType": sub["tipo_item"],
                     "responseType": sub["tipo_respuesta"],
-                    "prompt": f"Escriba palabras que empiecen por la letra «{letra_fv}», una por línea.",
+                    # El enunciado viaja con la evaluacion antes de iniciar el subtest: no lleva la letra.
+                    # Como en la aplicacion en papel, el examinador la dicta al dar la senal de inicio;
+                    # la regla la conserva para el conteo orientativo de la revision manual.
+                    "prompt": FV_ENUNCIADO,
                     "order": 1,
                     "baseScore": 1,
                     "required": True,
