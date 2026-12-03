@@ -58,7 +58,7 @@ def _thurstone_validar(a: argparse.Namespace) -> list[str]:
 
 
 def _thurstone_cargar(a: argparse.Namespace) -> list[str]:
-    return ["--version", a.thurstone_version]
+    return [f"--version={a.thurstone_version}"]  # con = por si empieza con guion
 
 
 def _bfa_validar(a: argparse.Namespace) -> list[str]:
@@ -66,7 +66,7 @@ def _bfa_validar(a: argparse.Namespace) -> list[str]:
 
 
 def _bfa_cargar(a: argparse.Namespace) -> list[str]:
-    return ["--version", a.bfa_version, "--letra-fv", a.bfa_letra_fv, "--imagenes", str(a.bfa_imagenes)]
+    return [f"--version={a.bfa_version}", "--letra-fv", a.bfa_letra_fv, "--imagenes", str(a.bfa_imagenes)]
 
 
 def _weill_validar(a: argparse.Namespace) -> list[str]:
@@ -74,7 +74,7 @@ def _weill_validar(a: argparse.Namespace) -> list[str]:
 
 
 def _weill_cargar(a: argparse.Namespace) -> list[str]:
-    return ["--version", a.weill_version, "--imagenes", str(a.weill_imagenes)]
+    return [f"--version={a.weill_version}", "--imagenes", str(a.weill_imagenes)]
 
 
 # Para agregar un test: una entrada aqui (y sus opciones --<clave>-* en construir_parser si las necesita).
@@ -225,11 +225,17 @@ def restante(limite: float) -> float:
 
 def esperar_backend(args: argparse.Namespace, usuario: str, clave: str, limite: float) -> str | None:
     """Reintenta el login hasta el instante `limite` (time.monotonic), compartido con la espera del catalogo."""
-    ultimo = ""
+    ultimo = "plazo agotado"
+    primero = True
     while True:
+        if not primero and restante(limite) <= 0:
+            print(f"Error: el backend en {args.api} no respondio al login en {args.espera} s ({ultimo}). "
+                  "Levanta el backend con ./dev.sh o make dev.", file=sys.stderr)
+            return None
+        primero = False
         try:
             data = pedir(args.api, "POST", "/auth/login", {"username": usuario, "password": clave},
-                         timeout=max(1.0, min(10.0, restante(limite))))
+                         timeout=max(0.1, min(10.0, restante(limite))))
             token = data.get("accessToken") or data.get("token") or data.get("jwt") if isinstance(data, dict) else None
             if token:
                 return token
@@ -247,7 +253,7 @@ def esperar_backend(args: argparse.Namespace, usuario: str, clave: str, limite: 
 
 def estrategias_disponibles(args: argparse.Namespace, token: str, limite: float) -> set[str]:
     datos = pedir(args.api, "GET", "/scoring/strategies", token=token,
-                  timeout=max(1.0, min(10.0, restante(limite)))) or []
+                  timeout=max(0.1, min(10.0, restante(limite)))) or []
     return {(e.get("code") or e.get("codigo")) for e in datos if isinstance(e, dict) and e.get("implemented")}
 
 
@@ -261,6 +267,10 @@ def esperar_estrategias(tests: list[Test], args: argparse.Namespace, usuario: st
     avisado = False
     while True:
         faltan: set[str] = requeridas
+        if restante(limite) <= 0:
+            print(f"Error: tras {args.espera} s siguen faltando {', '.join(sorted(faltan))}. Reinicia el backend "
+                  "despues del reset y vuelve a ejecutar sin --reset.", file=sys.stderr)
+            return False
         try:
             token = esperar_backend(args, usuario, clave, limite)
             if token is None:
@@ -268,9 +278,9 @@ def esperar_estrategias(tests: list[Test], args: argparse.Namespace, usuario: st
             faltan = requeridas - estrategias_disponibles(args, token, limite)
         except (urllib.error.URLError, OSError, ValueError):
             pass
-        if not faltan:
+        if not faltan and time.monotonic() <= limite:
             return True
-        if not avisado:
+        if faltan and not avisado:
             print(f"Faltan estrategias en el catalogo: {', '.join(sorted(faltan))}. El backend las registra al "
                   "arrancar: reinicia el backend (./dev.sh o make dev) y se continuara solo.")
             avisado = True
