@@ -126,7 +126,7 @@ python3 docs/instrumentos/bfa/cargar.py --version 1992-NIC --letra-fv P --imagen
 python3 docs/instrumentos/bfa/simular.py --version-id <id> --participante <uuid>
 ```
 
-`--letra-fv` es obligatoria. Los materiales no dicen qué letra dicta el examinador, así que se elige al cargar. La letra no aparece en ningún texto que vea el participante, porque el backend envía las instrucciones y los enunciados al abrir la evaluación, antes de que empiece el tiempo. Como en la aplicación en papel, el examinador la dicta en voz alta al dar la señal de inicio de FV. Se guarda solo en la regla de calificación, donde la usa el conteo orientativo del revisor. `cargar.py` y `simular.py` usan solo la biblioteca estándar de Python 3.10+.
+`--letra-fv` es obligatoria. Los materiales no dicen qué letra dicta el examinador, así que se elige al cargar. La letra no aparece en ningún texto que vea el participante, porque el backend envía las instrucciones y los enunciados al abrir la evaluación, antes de que empiece el tiempo. Como en la aplicación en papel, el examinador la dicta en voz alta al dar la señal de inicio de FV. Se guarda solo en la regla de calificación, donde la usa el conteo orientativo del revisor. El rol `APLICADOR` no puede leer las reglas (la API responde 403), así que **quien publica la versión debe comunicarle la letra en privado antes de la sesión**. `cargar.py` la recuerda al terminar. No debe escribirse en las instrucciones, los enunciados ni las observaciones de la sesión, porque el participante los ve. `cargar.py` y `simular.py` usan solo la biblioteca estándar de Python 3.10+.
 
 ## Verificación hecha
 

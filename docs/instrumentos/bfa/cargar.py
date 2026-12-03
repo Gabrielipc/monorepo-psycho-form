@@ -887,6 +887,10 @@ def main() -> int:
         if args.publicar:
             api.call("POST", f"/test-versions/{version_id}/publish")
             print(f"Version {version_id} publicada")
+        print(
+            f"Letra de Fluidez Verbal: «{args.letra_fv}». El aplicador no puede leer la regla (403): "
+            "comuníquesela en privado antes de la sesión; no la escriba en instrucciones ni enunciados."
+        )
     except ApiError as error:
         print(f"Error de la API: {error}", file=sys.stderr)
         return 1
