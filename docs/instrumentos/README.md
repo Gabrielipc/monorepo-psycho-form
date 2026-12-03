@@ -41,6 +41,10 @@ Credenciales: `INSTRUMENTOS_API_USER` e `INSTRUMENTOS_API_PASSWORD`, por defecto
 
 **Es destructivo.** Comprueba con `supabase status -o json` que `DB_URL` apunte a `localhost`, `127.0.0.1` o `::1` (si no, se niega), pide escribir «si» y ejecuta `supabase --workdir psycho-form db reset --local --sql-paths ./base/usuarios.sql`. La base queda con las migraciones, los usuarios del personal con sus roles y los catálogos académicos; sin participantes, tests ni sesiones. `base/usuarios.sql` debe mantenerse sincronizado con las secciones 1 y 2 de `psycho-form/supabase/seed.sql`.
 
+Con `--reset`, `--api` tiene que apuntar a un backend local, para que la carga caiga en la misma base que se limpió. El backend registra las estrategias propias (como `BFA_1992`) en el catálogo solo al arrancar, y el reset las borra. **Reinicia el backend después del reset.** El comando lo detecta: si falta alguna estrategia de los tests elegidos, lo avisa y espera hasta `--espera` segundos a que el backend vuelva con el catálogo completo.
+
+Antes de resetear también se valida que cada número de versión tenga entre 1 y 30 caracteres.
+
 Sin `--reset`, si un test ya existe se avisa y se crea una versión nueva; si el número de versión ya existe, la API lo rechaza.
 
 ## Cómo agregar un test nuevo al unificado

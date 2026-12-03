@@ -36,6 +36,7 @@ INSTRUMENTOS_DIR = Path(__file__).resolve().parent
 SUPABASE_WORKDIR = REPO_ROOT / "psycho-form"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 ESTADOS = ("borrador", "aprobado", "publicado")
+MAX_VERSION = 30  # version_test.numero_version es VARCHAR(30) y la API exige @NotBlank
 
 
 @dataclass
@@ -44,6 +45,8 @@ class Test:
     carpeta: str  # subcarpeta de docs/instrumentos con cargar.py
     prefijo_env: str  # <PREFIJO>_API_USER / _API_PASSWORD / _API_URL
     codigo_test: str  # codigo del test en la API (GET /tests)
+    estrategia: str  # codigo en GET /scoring/strategies; debe estar implementada
+    attr_version: str  # atributo de args con el numero de version a crear
     args_validar: Callable[[argparse.Namespace], list[str]]
     args_cargar: Callable[[argparse.Namespace], list[str]]
     # (atributo de args, nombre de la opcion del CLI) obligatorios en la carga
@@ -76,10 +79,11 @@ def _weill_cargar(a: argparse.Namespace) -> list[str]:
 
 # Para agregar un test: una entrada aqui (y sus opciones --<clave>-* en construir_parser si las necesita).
 REGISTRO: list[Test] = [
-    Test("thurstone", "thurstone", "THURSTONE", "THURSTONE", _thurstone_validar, _thurstone_cargar, []),
-    Test("bfa", "bfa", "BFA", "BFA", _bfa_validar, _bfa_cargar,
+    Test("thurstone", "thurstone", "THURSTONE", "THURSTONE", "MATRIZ_DIMENSIONAL", "thurstone_version",
+         _thurstone_validar, _thurstone_cargar, []),
+    Test("bfa", "bfa", "BFA", "BFA", "BFA_1992", "bfa_version", _bfa_validar, _bfa_cargar,
          [("bfa_imagenes", "--bfa-imagenes"), ("bfa_letra_fv", "--bfa-letra-fv")]),
-    Test("weill", "weill", "WEILL", "WEILL", _weill_validar, _weill_cargar,
+    Test("weill", "weill", "WEILL", "WEILL", "CLAVE_SIMPLE", "weill_version", _weill_validar, _weill_cargar,
          [("weill_imagenes", "--weill-imagenes")]),
 ]
 
@@ -151,6 +155,12 @@ def prevalidar(tests: list[Test], args: argparse.Namespace) -> bool:
         faltan = [opt for attr, opt in t.requeridas if not getattr(args, attr)]
         if faltan:
             print(f"Error: {t.clave} requiere {', '.join(faltan)}", file=sys.stderr)
+            ok = False
+            continue
+        version = getattr(args, t.attr_version).strip()
+        if not version or len(version) > MAX_VERSION:
+            print(f"Error: la version de {t.clave} debe tener entre 1 y {MAX_VERSION} caracteres "
+                  f"y vino {getattr(args, t.attr_version)!r}", file=sys.stderr)
             ok = False
             continue
         if t.clave == "bfa" and not (len(args.bfa_letra_fv.strip()) == 1 and args.bfa_letra_fv.strip().isalpha()):
@@ -229,6 +239,41 @@ def esperar_backend(args: argparse.Namespace, usuario: str, clave: str) -> str |
         time.sleep(3)
 
 
+def estrategias_disponibles(args: argparse.Namespace, token: str) -> set[str]:
+    datos = pedir(args.api, "GET", "/scoring/strategies", token=token) or []
+    return {(e.get("code") or e.get("codigo")) for e in datos if isinstance(e, dict) and e.get("implemented")}
+
+
+def esperar_estrategias(tests: list[Test], args: argparse.Namespace, usuario: str, clave: str) -> bool:
+    """El backend registra en el catalogo las estrategias propias (BFA_1992...) solo al arrancar.
+
+    Tras un reset de la base hay que reiniciarlo; mientras tanto se espera aqui hasta --espera segundos.
+    """
+    requeridas = {t.estrategia for t in tests}
+    limite = time.monotonic() + args.espera
+    avisado = False
+    while True:
+        faltan: set[str] = requeridas
+        try:
+            token = esperar_backend(args, usuario, clave)
+            if token is None:
+                return False
+            faltan = requeridas - estrategias_disponibles(args, token)
+        except (urllib.error.URLError, OSError, ValueError):
+            pass
+        if not faltan:
+            return True
+        if not avisado:
+            print(f"Faltan estrategias en el catalogo: {', '.join(sorted(faltan))}. El backend las registra al "
+                  "arrancar: reinicia el backend (./dev.sh o make dev) y se continuara solo.")
+            avisado = True
+        if time.monotonic() >= limite:
+            print(f"Error: tras {args.espera} s siguen faltando {', '.join(sorted(faltan))}. Reinicia el backend "
+                  "despues del reset y vuelve a ejecutar sin --reset.", file=sys.stderr)
+            return False
+        time.sleep(3)
+
+
 def advertir_existentes(tests: list[Test], args: argparse.Namespace, token: str) -> None:
     try:
         existentes = pedir(args.api, "GET", "/tests", token=token) or []
@@ -255,6 +300,10 @@ def main() -> int:
     usuario = os.environ.get("INSTRUMENTOS_API_USER", "psicologa")
     clave = os.environ.get("INSTRUMENTOS_API_PASSWORD", "Demo2026!")
 
+    if args.reset and urllib.parse.urlparse(args.api).hostname not in LOCAL_HOSTS:
+        return fallo(f"--reset borra la Supabase local, pero --api apunta a {args.api}. Con --reset el backend "
+                     "debe ser local (localhost) para cargar en la misma base que se acaba de limpiar.", 2)
+
     print("=== Fase 1: prevalidacion ===")
     if not prevalidar(tests, args):
         return fallo("la prevalidacion fallo; no se toco nada", 1)
@@ -271,6 +320,8 @@ def main() -> int:
     print("=== Fase 3: esperando al backend ===")
     token = esperar_backend(args, usuario, clave)
     if token is None:
+        return 1
+    if not esperar_estrategias(tests, args, usuario, clave):
         return 1
 
     if not args.reset:
