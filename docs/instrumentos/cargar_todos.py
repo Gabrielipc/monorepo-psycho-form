@@ -153,6 +153,10 @@ def prevalidar(tests: list[Test], args: argparse.Namespace) -> bool:
             print(f"Error: {t.clave} requiere {', '.join(faltan)}", file=sys.stderr)
             ok = False
             continue
+        if t.clave == "bfa" and not (len(args.bfa_letra_fv.strip()) == 1 and args.bfa_letra_fv.strip().isalpha()):
+            print(f"Error: --bfa-letra-fv debe ser una sola letra y vino {args.bfa_letra_fv!r}", file=sys.stderr)
+            ok = False
+            continue
         print(f"== Validando {t.clave} ==")
         cmd = [sys.executable, script(t), "--solo-validar", *t.args_validar(args)]
         if ejecutar(cmd) != 0:
